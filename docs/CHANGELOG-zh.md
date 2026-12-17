@@ -1,5 +1,16 @@
 # 更新日志
 
+
+### v2.16.0 (2026-12-17)
+
+- **统一边框引擎** — 置顶指示、拖拽、WTM、全窗口和外部接口边框共用同一套计算：边框 z-order 紧跟在所属窗口正上方（同置顶层/普通层），并被所有位于所属窗口上方的可见窗口矩形裁剪。`PinBorder` 不再每帧 `WinSetAlwaysOnTop`，修复与置顶窗口交互时边框闪烁；多个置顶窗口叠放时边框相互挖空不再交叉（`BorderFrame` 新增区域裁剪缓存，WinEvent 前台/重排事件即时刷新）。
+- **关闭窗口目标可配置** — 新增 `[General] CloseWindowTarget=auto|cursor|focused`（默认 `auto`）。光标不在任何窗口上时不关闭任何窗口；WTM/卷轴中光标落在置顶、排除或未受 WTM 管理的窗口上时直接关闭它自己，其余保持 auto 规则（普通=光标下，WTM=聚焦）。
+- **每桌面 WTM / 卷轴开关** — 新增 `WTM.GlobalOn` 与每桌面 `DesktopOn` / `DesktopScroll` 状态：`WTMToggle` 全局切换并清空桌面覆盖；新增 `WTMToggleCurrent`、`ScrollToggle` 热键（默认留空，可自定义）。开启卷轴会自动开启 WTM+卷轴，关闭卷轴同时退出 WTM（卷轴优先于普通 WTM）。删除 `[Tiling] ScrollableDesktops` 及其解析；`ScrollMonitors`/`ScrollAxis` 作为全局链参数保留。切桌面按目标桌面状态进入/退出，并保留各桌面的顺序、卷轴卡片、悬浮与焦点。
+- **Reload 完整保留状态** — `wm_layout.dat` 追加保存置顶常显、每桌面 WTM/卷轴开关、WTM 顺序/焦点/浮动窗口、卷轴卡片与视图位置；恢复时静默进入 WTM（无动画、无 OSD），重新建立置顶边框与置顶状态；若 reload 时前台是新打开的窗口则不抢焦点，否则恢复原焦点；恢复后删除状态文件。
+- **外部窗口接口扩展** — 新增 `WINDOW:`（按 pid/exe/class/title/title_re/hwnd 异步捕获新窗口并投递到指定桌面）、`POS:`（移动/改写已有窗口）与 `QUERY:DESKTOP`（查询窗口所在桌面，LRESULT 返回 1–9）。支持与 `Rules` 对齐的分数定位 `pos=x,y,w,h`、`mon`、`tile=on`（后台桌面延迟平铺）、`top=on|off`、`wop=` 窗口不透明度，以及对齐全配置项的自定义边框：`border`、`bcolor`（`+` 连接多色渐变）、`bmode`、`bthick`、`boffset`、`boffsettop`、`bopacity`、`brounded`、`bradius`（含短别名）。外部边框走统一边框引擎，不影响 `AlwaysVisible` / `PinBorder`。
+- **排除规则改进（纳入本地 v2.15.8 改动）** — 进程名在所有非正则写法中忽略 `.exe`；重写 `exclude.ini` 头部说明与预设版本 `ExclPresetRev=4`。
+- **示例与文档** — 新增 `docs/Examples/WindowExamples/` 中英双语（`Ch/`、`En/`）AutoHotkey 与 Python 示例（simple / position / style / query），并由基础到复杂展示全部接口能力；更新双语 README、配置参考、更新日志、示例配置与工具索引。
+
 ### v2.15.7 (2026-11-14)
 
 - **撤销“可见空卡片折叠”** — 卡片失去最后一个窗口后保留为空槽位（空显示器），不再让后面的卡片前移。修复“关掉主屏窗口后副屏窗口跳到主屏”和“把主屏窗口移到副屏时两个窗口最后都回到主屏”。只有屏外空卡片会被清理。

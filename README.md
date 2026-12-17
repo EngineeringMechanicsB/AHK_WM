@@ -1,12 +1,12 @@
 ﻿<div align="center">
 
-# 🔲 AHK WM <sub>v2.15.7</sub>
+# 🔲 AHK WM <sub>v2.16.0</sub>
 
 <p>
   <img src="https://img.shields.io/badge/AutoHotkey-v2.0-cba6f7?style=flat-square" alt="AutoHotkey v2" />
   <img src="https://img.shields.io/badge/platform-Windows_7_~_11-b4befe?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/license-MIT-f5c2e7?style=flat-square" alt="License" />
-  <img src="https://img.shields.io/badge/version-v2.15.7-cba6f7?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/version-v2.16.0-cba6f7?style=flat-square" alt="Version" />
 </p>
 
 <p>
@@ -144,10 +144,10 @@
 | ✋ **KDE-style Drag** | Hold `Alt` and drag anywhere on a window to move it. `Alt + Right Mouse` drags to resize. |
 | 🥧 **Pie Menu** | Hold `Space` and right-click: a radial menu appears. Move the mouse in a direction and release to trigger that action. |
 | 📊 **Status Bar** | Multi-monitor status bar with gradients, rounded corners and per-element alignment. Shows desktop labels, time, date, progress bars, system stats and custom widgets — external scripts can push to it too. |
-| 🖼️ **Window Borders** | Fully customizable colored window borders with gradient support. |
-| ⌨️ **WTM Mode** | Entering it arranges every monitor by your rules; `Alt + H/J/K/L` moves focus, `Alt + Shift + H/J/K/L` moves the window, `Ctrl + Shift + H/J/K/L` resizes it, `Ctrl + Alt + Shift + H/L/K/J` sends the window to the adjacent monitor, and `Ctrl + Alt + H/L/K/J` focuses that monitor. A fullscreen or maximized window suspends tiling on that monitor; `[Tiling] AnimationDuration` and `AnimationFrameMs` control animated moves. Add `[Tiling] ScrollableDesktops=1` to turn every monitor on desktop 1 into one continuous scroll chain; `ScrollMonitors=1,2` fixes the order, `ScrollAxis=vertical` handles stacked screens. Each card of windows is re-tiled by the rules of the monitor it currently occupies. `Alt+O` opens the overview (all cards; `Enter`/`Space` confirms). |
+| 🖼️ **Window Borders** | Fully customizable colored window borders with gradient support. Pin, drag, WTM, all-window and external-interface borders share one border engine: each border follows its owner's z-order and is clipped by the rectangles of windows above it — no flicker, no overlap. |
+| ⌨️ **WTM Mode** | Entering it arranges every monitor by your rules; `Alt + H/J/K/L` moves focus, `Alt + Shift + H/J/K/L` moves the window, `Ctrl + Shift + H/J/K/L` resizes it, `Ctrl + Alt + Shift + H/L/K/J` sends the window to the adjacent monitor, and `Ctrl + Alt + H/L/K/J` focuses that monitor. A fullscreen or maximized window suspends tiling on that monitor; `[Tiling] AnimationDuration` and `AnimationFrameMs` control animated moves. Scroll mode is toggled per desktop at runtime with its own hotkey (`ScrollToggle`; scroll takes priority over plain WTM, `WTMToggleCurrent` toggles WTM on the current desktop only — both unbound by default and configurable in `[Hotkeys]`) instead of a config list; `ScrollMonitors=1,2` fixes the global chain order, `ScrollAxis=vertical` handles stacked screens. Each card of windows is re-tiled by the rules of the monitor it currently occupies. `Alt+O` opens the overview (all cards; `Enter`/`Space` confirms). |
 | 📐 **Window Snapping** | Windows snap when dragged to screen edges or other windows. Configurable snap and release distances. |
-| 🖱️ **Mouse-targeted actions** | Outside WTM, every window action (close, minimize, maximize, always-on-top, transparency, snap, pin, move to desktop, exclude, diagnose, terminal/editor lookup) uses the window under the cursor — the focused window is irrelevant. Inside WTM every one of them uses the focused tiled window instead. |
+| 🖱️ **Mouse-targeted actions** | Outside WTM, every window action (close, minimize, maximize, always-on-top, transparency, snap, pin, move to desktop, exclude, diagnose, terminal/editor lookup) uses the window under the cursor — the focused window is irrelevant. Inside WTM every one of them uses the focused tiled window instead. The close target is configurable via `[General] CloseWindowTarget=auto\|cursor\|focused`; in WTM/scroll a topmost, excluded or unmanaged window under the cursor always closes itself, and nothing is closed when the cursor is over no window. |
 | 🎨 **Themes** | 20+ built-in themes. Export the current theme as a custom palette in one click. |
 | ⏱️ **Work Timer** | Configurable work periods, shown as a progress bar on the status bar. |
 | 📋 **Clipboard History** | Records every copied text to a file, with timestamps. |
@@ -194,9 +194,35 @@ WMBarPush(1, "0.5/0.8", "Now Playing: Hey Jude — The Beatles")
 WMBarPush(2, "(200-550)/1920", "Take a sad song`nand make it better")  ; `n = newline, renders as 2 lines
 ```
 
+### Window delivery & appearance (`WINDOW:` / `POS:` / `QUERY:DESKTOP`)
+
+External scripts can open a window on desktop *n* and control its position, always-on-top
+state, window opacity and a custom border:
+
+```ahk
+; Open a new process window on desktop 2: centered, topmost, 85% opacity, 3-color gradient rounded border
+AHK_WM_Send("WINDOW:desktop=2,pid=" pid ",title=MyWin,timeout=5000"
+          . ",pos=1/4,1/4,1/2,1/2,top=on,wop=85"
+          . ",border=on,bcolor=FF5555+FFAA00+66CCFF,bmode=full"
+          . ",bthick=40,boffset=15,bradius=18,brounded=on,bopacity=80")
+
+; Restyle an existing window: change border color / turn border, topmost and opacity off
+AHK_WM_Send("POS:hwnd=0x123456,bcolor=00FF88+0099FF,bradius=24,top=off")
+
+; Ask which desktop this window is on (returns 1-9)
+d := AHK_WM_QueryDesktop(myHwnd)
+```
+
+- `WINDOW:` waits asynchronously for the new window (pid / exe / class / title / hwnd) and never blocks the caller.
+- `pos=x,y,w,h` uses the same fractions as config `Rules` (`1` = full, `1/2` = half, `0.5` / `50%` also work), relative to the monitor work area.
+- `tile=on` smart-tiles the target monitor; if that desktop is in WTM / scroll mode, WTM layout takes over.
+- Border keys mirror `[Border]` / `[Theme]`: `bcolor`, `bmode`, `bthick`, `boffset`, `boffsettop`, `bopacity`, `brounded`, `bradius` (short aliases `bc/bm/bt/bo/bot/bop/br/brad`); join gradient colors with `+`.
+- Per-desktop desktop assignment, WTM/scroll toggles, pinned windows and focus survive Reload (`Alt+R`); if a new window opened meanwhile, its focus is not stolen.
+
 ### Bundled examples
 
-Ready-to-run examples are in `docs/Examples/OSDExamples/` and `docs/Examples/BarExamples/`,
+Ready-to-run examples are in `docs/Examples/OSDExamples/`, `docs/Examples/BarExamples/` and
+`docs/Examples/WindowExamples/` (window delivery, positioning, appearance and queries; AutoHotkey and Python),
 each with English (`En/`) and Chinese (`Ch/`) variants, heavily commented with full parameter docs.
 
 ### Claude Code integration
@@ -213,7 +239,7 @@ each with English (`En/`) and Chinese (`Ch/`) variants, heavily commented with f
 
 A simple config lets Claude Code pop an OSD when it finishes — the same idea works for task schedulers, CI pipelines, Pomodoro timers, whatever.
 
-📂 `docs/Examples/OSDExamples/` and `docs/Examples/BarExamples/` — several ready-to-run demos to learn from.
+📂 `docs/Examples/OSDExamples/`, `docs/Examples/BarExamples/` and `docs/Examples/WindowExamples/` — several ready-to-run demos to learn from.
 
 <p align="center">
   <img src="docs/images/sep-config.svg" alt="" width="85%">

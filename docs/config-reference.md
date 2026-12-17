@@ -1,4 +1,4 @@
-﻿# AHK_WM Configuration Reference (v2.15.7)
+﻿# AHK_WM Configuration Reference (v2.16.0)
 
 Config file location: `%USERPROFILE%\.config\AHK_WM\wm_config.ini` (UTF-16 LE).
 The file is created with defaults on first run. After editing, reload the script
@@ -28,6 +28,7 @@ renamed to PascalCase. Old configs are migrated automatically on first start
 | `FontName` | string | `Segoe UI` | any installed font | UI font. Use a Nerd Font to get bar icons (Wi-Fi, battery, …). |
 | `TransparencyStep` | int | `10` | 1–50 | Step size (in %) for the window-transparency hotkeys. |
 | `PauseOnFullscreen` | `all` \| `bar` \| `off` | `bar` | `all`, `bar`, `off` | Suspend all script hotkeys while a fullscreen window is showing. `all` = any monitor; `bar` = only monitors that own a status bar (a monitor with no bar is never treated as fullscreen); `off` = never. Legacy `on` is migrated to `all`. |
+| `CloseWindowTarget` | `auto` \| `cursor` \| `focused` | `auto` | `auto`, `cursor`, `focused` | Target of the close-window hotkey. `auto`: normal mode closes the window under the cursor, WTM/scroll closes the WTM focused window; topmost, excluded or unmanaged windows under the cursor always close themselves. `cursor`: always close the window under the cursor. `focused`: close the focused / foreground window. If the cursor is not over any window, nothing is closed. |
 | `ConfigVersion` | int | *(auto)* | `3` | Internal migration marker written by the script. Do not edit. |
 
 ## [Theme]
@@ -152,6 +153,12 @@ Border **colors** live in `[Theme]`: `BorderDrag` (focused), `BorderUnfocus`
 (unfocused), `BorderPin` (pinned). All support gradients; WTM uses
 `BorderDrag`/`BorderUnfocus` for its focused/unfocused window borders.
 
+Every border kind (pin indicator, drag border, WTM borders, all-window borders and
+external-interface borders) uses one border engine: a border sits directly above
+its owner window within the same topmost/normal band and is clipped by the visible
+rectangles of every window above its owner. It no longer re-raises itself every
+frame or overlaps other borders.
+
 ## [Tiling]
 
 | Key | Type | Default | Valid values | Description |
@@ -164,8 +171,7 @@ Border **colors** live in `[Theme]`: `BorderDrag` (focused), `BorderUnfocus`
 | `AnimationFrameMs` | int ms | `12` | 4–50 | Timer interval between WTM animation frames. Lower is smoother but costs more CPU: `6` ≈ 166 fps (170 Hz displays), `8` ≈ 125 fps, `16` ≈ 60 fps. Values outside the range are clamped. |
 | `WTMDebug` | on/off | `off` | `on`, `off` | Write border-diagnostic lines to the log (only when the border set, focus or colour changes). Turn it on temporarily to trace "border not following / not removed / colour stuck". |
 | `ResizeStep` | int px | `20` | ≥1 | **WTM** resize step: `Ctrl+Shift+H/J/K/L` moves **each edge** of the focused window by half of it (the window's total width/height changes by `ResizeStep` px). What moves is the **whole boundary line** — every edge at that coordinate shifts with it (even across rows/columns), so columns and rows stay aligned and nothing splits open. The space is taken from the windows on that line; minimum window size = `2 × ResizeStep` (floor 80 px, not configurable); shrinking does nothing when nobody on the line can take the space. Layouts are quantised to the pixel grid, so the rule string in the log can be pasted straight back into `Rules`. The resized layout lives **only inside the WTM session** (that monitor + that window count) and is dropped when you leave WTM, so `Alt+D` (Smart Tile) always keeps using the configured `Rules`. |
-| `ScrollableDesktops` | list | *(empty)* | `1;3:2` | Enable **chained scrollable tiling** on a virtual desktop. Format: `desktop` or `desktop:monitor-list`, semicolon-separated (empty = off). A bare desktop uses `ScrollMonitors`; when that is empty, all monitors are chained in screen order. Examples: `1` = every monitor on desktop 1 scrolls; `1:2` = only monitor 2 scrolls; `1:2,3` = monitors 2 and 3 form the chain. Each card of windows is re-tiled with the `Rules` of the monitor it currently occupies. Off-screen cards extend outward using the endpoint monitor's size and are hidden only when they would overlap a real monitor outside the chain. At a card edge a window moves into the neighbouring card; at the end of the chain a new card is created and the chain scrolls to it. Overview includes every card in the chain. |
-| `ScrollMonitors` | list | *(empty)* | `1,2` | Order of the scroll chain, left to right (top to bottom when `ScrollAxis=vertical`). Empty = all monitors sorted by their actual position. Used only when a `ScrollableDesktops` entry has no colon list. Missing monitors are skipped; an order that contradicts the physical position logs a warning. |
+| `ScrollMonitors` | list | *(empty)* | `1,2` | Order of the scroll chain, left to right (top to bottom when `ScrollAxis=vertical`). Empty = all monitors sorted by their actual position. Scroll mode is no longer configured per desktop: toggle it at runtime per desktop with the `ScrollToggle` hotkey (the old `ScrollableDesktops` key has been removed). Missing monitors are skipped; an order that contradicts the physical position logs a warning. |
 | `ScrollAxis` | string | `horizontal` | `horizontal`, `vertical` | Chain axis. Use `vertical` for stacked monitors; `Alt+K/J` then scrolls the chain. |
 | `Rules` | spec | *(see template)* | `M,N,I,X,Y;…` | Custom layout rules, used by Smart Tile **and** WTM (user rules take priority). `M` = monitor (`*` = any), `N` = total window count the rule applies to, `I` = window index (1..N), `X`/`Y` = span expressions (`1` = full, `a/b`, `(a-c)/b`). A rule group is used only when complete (every `I` from 1..N present exactly once). In scrollable tiling `N` is the number of windows **in one card**, not the total on the monitor. |
 
@@ -333,7 +339,7 @@ modifiers only and are combined with digits `1–9`.
 | `TogglePin` | `Ctrl+Alt+T` | Toggle "always visible on every desktop". |
 | `ToggleBar` | `Ctrl+Alt+B` | Show / hide the status bar. |
 | `SaveLayout` | `Alt+Shift+S` | Save a window-position snapshot. (`RestoreLayout` was removed in v2.12.) |
-| `CloseWindow` | `Alt+Q` | Close window (under mouse; **focused** window in WTM mode). |
+| `CloseWindow` | `Alt+Q` | Close window. Target follows `[General] CloseWindowTarget` (default `auto`: cursor in normal mode, focused window in WTM/scroll; topmost/excluded/unmanaged windows always close themselves; nothing is closed when the cursor is over no window). |
 | `CloseWindowAlt` | `Alt+MButton` | Same as `CloseWindow`. |
 | `ToggleMaximize` | `Alt+F` | Maximize / restore window under mouse. |
 | `ToggleTop` | `Alt+T` | Toggle always-on-top (WTM: float + exclude the focused window). |
@@ -349,7 +355,9 @@ modifiers only and are combined with digits `1–9`.
 | `DragResize` | `Alt+RButton` | Drag-resize with snapping. |
 | `PieMenuTrigger` | `~Space & RButton` | Open the pie menu. |
 | `WinSelect` | `Alt+S` | Window-select mode. |
-| `WTMToggle` | `Alt+Shift+D` | Toggle WTM tiling mode. |
+| `WTMToggle` | `Alt+Shift+D` | Toggle WTM tiling globally (all desktops on/off; clears per-desktop overrides). |
+| `WTMToggleCurrent` | *(empty)* | Toggle WTM only on the current desktop. Unbound by default. |
+| `ScrollToggle` | *(empty)* | Toggle scroll mode on the current desktop. Turning it on also enables WTM + scroll if WTM was off; turning scroll off also exits WTM (scroll takes priority over plain WTM). Unbound by default. |
 | `ExcludeWindow` | `Alt+Shift+X` | Add the focused window to the exclusions (`exclude.ini`). |
 | `DiagnoseWindow` | *(empty)* | Print the focused window's proc / class / title / HWND and the reason it is (not) excluded, as an on-screen OSD. Unbound by default — mostly for checking windows while writing exclusion rules. |
 | `WTMFocusLeft/Down/Up/Right` | `Alt+H/J/K/L` | WTM: focus in a direction. |
@@ -377,8 +385,46 @@ Send a `WM_COPYDATA` message to the hidden main window
 | `OSD:text[:duration_ms]:fs=N,op=N,…` | Show an OSD with per-call visual overrides (see [GUI] → OSD per-call customization above). |
 | `BAR:N:text` | (Legacy) Set content of `external_N` bar widget. |
 | `BAR:N:lo/hi:text:key=val,…` | (v2.11+) Self-contained bar push — position, colors, font, wrap all in one call. |
+| `WINDOW:key=val,…` | Capture/deliver a window to a desktop with optional fraction placement, tiling, on-top, window opacity and a custom border. |
+| `POS:key=val,…` | Move/restyle an existing window (same keys as `WINDOW`). |
+| `QUERY:DESKTOP[:hwnd=0x…\|pid=N]` | Ask which desktop a window is on. Return value = desktop number 1–9 (0 = unknown). |
 
-Bundled example scripts live in `docs/Examples/OSDExamples/` (OSD popups) and
-`docs/Examples/BarExamples/` (bar widgets), each with English (`En/`) and
-Chinese (`Ch/`) variants.  Every script includes a ready-to-copy helper
-function with full parameter documentation.
+### WINDOW / POS keys
+
+`WINDOW:` and `POS:` share the same key=value syntax; every key except `desktop` is optional.
+
+| Key | Meaning |
+|---|---|
+| `desktop=N` | Target desktop 1–9 (`WINDOW`: default = current desktop). With `desktop=` `POS` also moves the window. |
+| `hwnd=0x…` | Direct window handle; most common with `POS:`. |
+| `pid=N` | `WINDOW`: wait asynchronously for a window of this process (caught instantly by the WinEvent SHOW hook). |
+| `exe=name.exe` / `class=…` / `title=…` / `title_re=…` | Extra matching filters. Without `pid`, only windows that appear *after* the request are captured (use `hwnd` or `pid` for existing windows). |
+| `timeout=ms` | Wait timeout for the window, default 3000, max 60000; on timeout a WARN is logged and the request dropped. |
+| `pos=x,y,w,h` | Fraction coordinates aligned with config `Rules`: `1` = full, `1/2` = half, also `0.5` or `50%`. Relative to the target monitor work area (bar excluded). `x`/`y`/`w`/`h` may also be passed separately, default `0,0,1,1`. |
+| `mon=N` | Monitor index, or `mon=cursor` / `mon=primary`; omitted = monitor under the window, else primary. |
+| `tile=on` | Smart-tile `mon` after placement. For a background desktop this is deferred until you switch there; if that desktop is in WTM / scroll mode, WTM layout wins. |
+| `top=on\|off` | Always-on-top window flag. |
+| `wop=10..100 \| off` | Window opacity percent; `off` removes transparency. |
+| `border=on\|off` | Draw the external custom border. Any `b*` key also enables it. |
+| `bcolor=RRGGBB[+RRGGBB…]` | Border color; `+` joins multiple colors into a gradient (`,` separates keys). Alias `bc`. |
+| `bmode=full\|top` | Full frame / top strip (same as `[Border] Mode`). Alias `bm`. |
+| `bthick=0..100` | Thickness, same 0–100 scale as `[Border] Thickness`. Alias `bt`. |
+| `boffset=0..100` | Outward offset from the window, same scale as `Offset`. Alias `bo`. |
+| `boffsettop=0..100` | Extra top offset, same scale as `OffsetTop`. Alias `bot`. |
+| `bopacity=0..100` | Border opacity (%). Alias `bop`. |
+| `brounded=on\|off` | Rounded corners (`RoundedCorners`). Alias `br`. |
+| `bradius=N` | Corner radius px (`Radius`). Alias `brad`. |
+
+Omitted border keys fall back to the current `[Border]` / `[Theme]` values
+(default color `BorderDrag`). The external border uses the unified border engine
+(follows window z-order, clipped by windows above), is not added to
+AlwaysVisible / PinBorder, and does not touch the `Alt+T` state.
+
+`WINDOW:` is asynchronous: it returns `1` when executed or queued (it never blocks
+waiting for the window). `POS:` applies immediately. `QUERY:DESKTOP` returns the
+desktop number directly through the `SendMessage` LRESULT.
+
+Bundled example scripts live in `docs/Examples/OSDExamples/`, `docs/Examples/BarExamples/`
+and `docs/Examples/WindowExamples/` (window delivery, positioning, appearance, queries —
+AutoHotkey and Python versions), each with English (`En/`) and Chinese (`Ch/`) variants.
+Every script includes a ready-to-copy helper function with full parameter documentation.

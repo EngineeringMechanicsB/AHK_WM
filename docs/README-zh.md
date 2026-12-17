@@ -1,12 +1,12 @@
 ﻿<div align="center">
 
-# 🔲 AHK WM <sub>v2.15.7</sub>
+# 🔲 AHK WM <sub>v2.16.0</sub>
 
 <p>
   <img src="https://img.shields.io/badge/AutoHotkey-v2.0-cba6f7?style=flat-square" alt="AutoHotkey v2" />
   <img src="https://img.shields.io/badge/平台-Windows_7_~_11-b4befe?style=flat-square" alt="平台" />
   <img src="https://img.shields.io/badge/许可-MIT-f5c2e7?style=flat-square" alt="许可" />
-  <img src="https://img.shields.io/badge/版本-v2.15.7-cba6f7?style=flat-square" alt="版本" />
+  <img src="https://img.shields.io/badge/版本-v2.16.0-cba6f7?style=flat-square" alt="版本" />
 </p>
 
 <p>
@@ -144,10 +144,10 @@
 | ✋ **KDE 风格拖拽** | 按住 `Alt` 在窗口任意位置拖拽即可移动。`Alt + 右键` 拖拽缩放。 |
 | 🥧 **饼菜单** | 按住 `空格`，点右键出现径向菜单，朝不同方向移动鼠标释放后触发对应操作。 |
 | 📊 **状态栏** | 多显示器状态栏，支持渐变色、圆角、每个元素独立对齐。显示桌面标签、时间、日期、进度条、系统状态等自定义部件，甚至支持外部脚本调用。 |
-| 🖼️ **窗口边框** | 完全可自定义彩色窗口边框，支持渐变。 |
-| ⌨️ **WTM 模式** | 进入即按规则铺满每块屏；`Alt + H/J/K/L` 移动焦点，`Alt + Shift + H/J/K/L` 移动窗口，`Ctrl + Shift + H/J/K/L` 缩放窗口，`Ctrl + Alt + Shift + H/L/K/J` 把窗口发到相邻屏，`Ctrl + Alt + H/L/K/J` 聚焦相邻屏。全屏/最大化窗口暂停该屏平铺；`[Tiling] AnimationDuration` 与 `AnimationFrameMs` 控制移动动画。`[Tiling] ScrollableDesktops=1` 把桌面 1 的所有显示器接成一条连续纸带；`ScrollMonitors=1,2` 指定顺序，`ScrollAxis=vertical` 用于竖排屏幕。每张卡片按它当前所在显示器的规则重新平铺。`Alt+O` 打开 Overview（全部卡片；`Enter`/`Space` 确认）。 |
+| 🖼️ **窗口边框** | 完全可自定义彩色窗口边框，支持渐变。置顶/拖拽/WTM/全窗口/外部接口边框共用一套边框引擎：紧跟所属窗口 z-order，并被上方窗口矩形裁剪，不闪烁、不叠合。 |
+| ⌨️ **WTM 模式** | 进入即按规则铺满每块屏；`Alt + H/J/K/L` 移动焦点，`Alt + Shift + H/J/K/L` 移动窗口，`Ctrl + Shift + H/J/K/L` 缩放窗口，`Ctrl + Alt + Shift + H/L/K/J` 把窗口发到相邻屏，`Ctrl + Alt + H/L/K/J` 聚焦相邻屏。全屏/最大化窗口暂停该屏平铺；`[Tiling] AnimationDuration` 与 `AnimationFrameMs` 控制移动动画。没有配置项指定哪些桌面滚动，而是运行时用每桌面热键开关（`ScrollToggle`；卷轴优先于普通 WTM，`WTMToggleCurrent` 可只切换当前桌面的 WTM，二者均默认未绑定、在 `[Hotkeys]` 中自定义）；`ScrollMonitors=1,2` 指定全局链顺序，`ScrollAxis=vertical` 用于竖排屏幕。每张卡片按它当前所在显示器的规则重新平铺。`Alt+O` 打开 Overview（全部卡片；`Enter`/`Space` 确认）。 |
 | 📐 **窗口吸附** | 拖拽窗口到屏幕边缘或其他窗口时自动吸附，可配置吸附距离和脱离距离。 |
-| 🖱️ **光标下窗口操作** | 非 WTM 状态下，关闭、最小化、最大化、置顶、透明度、吸附、固定、移桌面、排除、诊断、终端/编辑器全部作用于**鼠标下**的窗口，与焦点窗口无关；WTM 状态下这些操作全部改为作用于**焦点窗口**。 |
+| 🖱️ **光标下窗口操作** | 非 WTM 状态下，关闭、最小化、最大化、置顶、透明度、吸附、固定、移桌面、排除、诊断、终端/编辑器全部作用于**鼠标下**的窗口，与焦点窗口无关；WTM 状态下这些操作全部改为作用于**焦点窗口**。关闭热键的目标可用 `[General] CloseWindowTarget=auto\|cursor\|focused` 配置；在 WTM/卷轴中光标落在置顶/排除/未受管窗口上时始终关闭它自己；光标不在任何窗口上则不关闭。 |
 | 🎨 **主题** | 20+ 内置主题，一键导出当前主题为自定义配色。 |
 | ⏱️ **工作计时** | 可配置的工作时段，状态栏显示进度条。 |
 | 📋 **剪贴板历史** | 自动记录所有复制文本到文件，带时间戳。 |
@@ -193,9 +193,34 @@ WMBarPush(1, "0.5/0.8", "正在播放：Hey Jude — The Beatles")
 WMBarPush(2, (200-550)/1920， "Take a sad song`nand make it better")  ; `n = 换行符，渲染为两行
 ```
 
+### 窗口投递与外观（`WINDOW:` / `POS:` / `QUERY:DESKTOP`）
+
+外部脚本不仅可以在桌面 n 打开新窗口，还能同时指定位置、置顶、窗口透明度与自定义边框：
+
+```ahk
+; 在桌面 2 打开新进程窗口：居中、置顶、85% 不透明、三色渐变圆角边框
+AHK_WM_Send("WINDOW:desktop=2,pid=" pid ",title=MyWin,timeout=5000"
+          . ",pos=1/4,1/4,1/2,1/2,top=on,wop=85"
+          . ",border=on,bcolor=FF5555+FFAA00+66CCFF,bmode=full"
+          . ",bthick=40,boffset=15,bradius=18,brounded=on,bopacity=80")
+
+; 改写已有窗口：换边框颜色/关闭边框/取消置顶/取消透明度
+AHK_WM_Send("POS:hwnd=0x123456,bcolor=00FF88+0099FF,bradius=24,top=off")
+
+; 查询自己所在桌面（返回 1–9）
+d := AHK_WM_QueryDesktop(myHwnd)
+```
+
+- `WINDOW:` 异步等待新窗口出现（pid / exe / class / title / hwnd 匹配），不阻塞调用方。
+- `pos=x,y,w,h` 与配置 `Rules` 的分数写法一致（`1`=满，`1/2`=一半，也支持 `0.5`/`50%`），相对显示器工作区。
+- `tile=on` 对目标显示器智能平铺；目标桌面同开 WTM/卷轴时由 WTM 自动布局接管。
+- 边框参数与 `[Border]`/`[Theme]` 对齐：`bcolor`、`bmode`、`bthick`、`boffset`、`boffsettop`、`bopacity`、`brounded`、`bradius`（短别名 `bc/bm/bt/bo/bot/bop/br/brad`）；渐变用 `+` 连接颜色。
+- 目标桌面、WTM/卷轴的每桌面开关、置顶窗口与焦点在 Reload（`Alt+R`）后完整恢复；若此时有窗口新打开则不会抢走焦点。
+
 ### 随附示例
 
-开箱即用的示例脚本位于 `docs/Examples/OSDExamples/` 和 `docs/Examples/BarExamples/`，
+开箱即用的示例脚本位于 `docs/Examples/OSDExamples/`、`docs/Examples/BarExamples/` 和
+`docs/Examples/WindowExamples/`（窗口投递/定位/外观/查询，含 AutoHotkey 与 Python 版本），
 每种均提供英文（`En/`）和中文（`Ch/`）双语版本，注释详尽含完整参数文档。
 
 ### Claude Code 集成
@@ -212,7 +237,7 @@ WMBarPush(2, (200-550)/1920， "Take a sad song`nand make it better")  ; `n = �
 
 通过简单的配置，即可让Claude Code每次运行完成后弹出运行完成的提示，同样的思路可以拓展很多用法——任务计划、CI 流水线、番茄钟都行。
 
-📂 `docs/Examples/OSDExamples/`和 `docs/Examples/BarExamples/`— 多个开箱即用的示例脚本，可以参考学习。
+📂 `docs/Examples/OSDExamples/`、`docs/Examples/BarExamples/` 和 `docs/Examples/WindowExamples/` — 多个开箱即用的示例脚本，可以参考学习。
 
 <p align="center">
   <img src="images/sep-config.svg" alt="" width="85%">

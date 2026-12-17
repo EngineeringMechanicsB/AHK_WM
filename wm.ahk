@@ -49,7 +49,7 @@ Persistent
 ; 1. Environment & Global Directives / 环境与全局指令
 ; ==============================================================================
 
-global WM_Version := "2.15.7"
+global WM_Version := "2.16.0"
 global FontName
 
 SetWorkingDir(A_ScriptDir)
@@ -118,10 +118,20 @@ global Border_Pin_Thickness, Border_Pin_Offset, Border_Pin_OffsetTop, Border_Pin
 global Border_Pin_Mode  := "top"
 global Border_Pin_Rounded, Border_Pin_Radius
 
+; ---- Border engine: z-order follow + occlusion clipping / 边框引擎 ----
+global Border_Hwnds := Map()
+global Border_ZHelperGui := 0, Border_ZHelperHwnd := 0, Border_ZCb := 0
+global Border_ZHookFg := 0, Border_ZHookRe := 0, Border_ZHookShow := 0
+global ExtPending := []
+global ExtAssigned := Map()
+global Ext_DeferredTile := Map()
+global ExtBorderFrames := Map()
+
 ; ---- Shared border refresh interval / 刷新间隔 ----
 global Border_RefreshMs := 10
 global TransparencyStep := 20
 global PauseOnFullscreenMode := "bar"
+global CloseWindowTarget := "auto"
 
 ; ---- Tiling & window exclusion / 平铺排除 ----
 global CurrentTileGap := 0
@@ -143,7 +153,7 @@ global WTM_Debug  := false
 global WTM_ResizeStep := 20
 global WTM_ResizeRules    := Map()
 global WTM_LayoutOverride := false
-global WTM_ScrollDesktops := Map()
+global WTM_ScrollChainDefault := 0
 global WTM_ScrollAxis := "horizontal"
 global WTM_FrameFit := true
 
@@ -178,6 +188,8 @@ global Desktops        := Map()
 global AlwaysVisible   := Map()
 
 global DesktopIsSwitching := false
+global PendingWTMRestore := false
+global ReloadAllowFocus := true
 
 ; ---- Other shared state / 共享状态 ----
 global HelpGuiObj    := ""
@@ -839,8 +851,16 @@ MatchField(text, rule, field) {
     if (rule = "")
         return false
     text := "" . text
-    if (SubStr(rule, 1, 1) = "=")
-        return (StrLower(Trim(text)) = StrLower(Trim(SubStr(rule, 2))))
+    ; Process names are compared without .exe in every non-regex form, so
+    ; chrome, chrome.exe, =chrome and chrom* behave the same.
+    if (field = "proc")
+        text := _StripExe(text)
+    if (SubStr(rule, 1, 1) = "=") {
+        r := SubStr(rule, 2)
+        if (field = "proc")
+            r := _StripExe(r)
+        return (StrLower(Trim(text)) = StrLower(Trim(r)))
+    }
     if (SubStr(rule, 1, 3) = "re:" || SubStr(rule, 1, 2) = "~=") {
         pat := (SubStr(rule, 1, 3) = "re:") ? SubStr(rule, 4) : SubStr(rule, 3)
         try
@@ -848,10 +868,12 @@ MatchField(text, rule, field) {
         catch
             return false
     }
-    if (InStr(rule, "*") || InStr(rule, "?"))
-        return GlobMatch(StrLower(text), StrLower(rule))
+    if (InStr(rule, "*") || InStr(rule, "?")) {
+        r := (field = "proc") ? _StripExe(rule) : rule
+        return GlobMatch(StrLower(text), StrLower(r))
+    }
     if (field = "proc")
-        return InStr(StrLower(_StripExe(text)), StrLower(_StripExe(rule))) ? true : false
+        return InStr(StrLower(text), StrLower(_StripExe(rule))) ? true : false
     return InStr(StrLower(text), StrLower(rule)) ? true : false
 }
 
@@ -951,27 +973,56 @@ ExclusionReason(hwnd) {
 ; ---- exclude.ini / 排除规则文件 ----
 ExclFileHeader() {
     return ""
-        . "; ================================================================`r`n"
-        . ";  AHK_WM window exclusion rules / AHK_WM 窗口排除规则`r`n"
-        . "; ================================================================`r`n"
-        . "; Case-insensitive. Rule forms / 匹配写法（大小写不敏感）：`r`n"
-        . ";   foo          substring (default) / 子串包含`r`n"
-        . ";   =foo         exact match / 完全等于`r`n"
-        . ";   *foo*        wildcard, * = any run, ? = one char / 通配符`r`n"
-        . ";   ~=^foo$      regex, the re: prefix works too / 正则`r`n"
-        . ";   proc: / cls: / title:   force one field, may cross sections / 指定字段`r`n"
-        . "; The section decides the default field; a process name may skip .exe`r`n"
-        . "; 分区决定默认字段；进程名可不带 .exe（chrome == chrome.exe）。`r`n"
-        . "; `r`n"
-        . "; [Preset-*] is generated and overwritten on update / 预设段生成，手改会丢`r`n"
-        . "; Put your own rules in [User-*] / 自定义规则写进 [User-*]`r`n"
-        . "; Hotkeys / 热键：Alt+Shift+X adds the current window to [User-Processes];`r`n"
-        . ";   DiagnoseWindow (unbound by default) explains whether it matched.`r`n"
-        . "; ================================================================`r`n"
+        . "`; ================================================================`r`n"
+        . "`;  AHK_WM window exclusion rules / AHK_WM 窗口排除规则`r`n"
+        . "`; ================================================================`r`n"
+        . "`; This is a BLACKLIST: any matching rule excludes the window.`r`n"
+        . "`; 这是黑名单：任意一条规则命中，窗口就被排除；没有 include-only 开关。`r`n"
+        . "`; To keep only one app, exclude everything else with a negative regex.`r`n"
+        . "`; 想只保留某个程序，用负向正则排除其他：`r`n"
+        . "`;   [User-Processes]`r`n"
+        . "`;   1=re:^(?!chrome$).*      `; keep chrome, exclude every other process`r`n"
+        . "`;`r`n"
+        . "`; Section -> default field / 分区决定默认字段：`r`n"
+        . "`;   [User-Processes]  process name, .exe optional / 进程名，可省略 .exe`r`n"
+        . "`;   [User-Classes]    window class / 窗口类名`r`n"
+        . "`;   [User-Titles]     window title / 窗口标题`r`n"
+        . "`;   proc: / cls: / title: override the field in any section / 跨分区指定字段`r`n"
+        . "`;`r`n"
+        . "`; Match forms, case-insensitive / 匹配写法（大小写不敏感）：`r`n"
+        . "`;   steam             substring / 子串包含`r`n"
+        . "`;   =steam            exact / 完全相等`r`n"
+        . "`;   steam*            wildcard: * any run, ? one char / 通配符`r`n"
+        . "`;   re:^steam$        regex`; ~= is an alias / 正则；~= 同义`r`n"
+        . "`;   title:Picture-in-Picture   match title from any section / 跨字段`r`n"
+        . "`; Process names ignore .exe in all forms / 进程名所有写法都忽略 .exe`r`n"
+        . "`;   steam == steam.exe == =steam == steam* == re:^steam$`r`n"
+        . "`;`r`n"
+        . "`; Section rules / 分区规则：`r`n"
+        . "`;   [Preset-*] generated by AHK_WM, overwritten on update / 脚本生成，升级会覆盖`r`n"
+        . "`;   [User-*]   yours, preserved across updates / 用户规则，升级保留`r`n"
+        . "`;   Keys may be any unique numbers (1=, 2=)`; one line can hold several`r`n"
+        . "`;   rules separated by `; / 键名任意不重复；一行可用 `; 分隔多条`r`n"
+        . "`;   [Meta] PresetRev is maintained by AHK_WM / 版本标记，不要手改`r`n"
+        . "`;`r`n"
+        . "`; Examples / 示例：`r`n"
+        . "`;   [User-Processes]`r`n"
+        . "`;   1=steam                 `; every Steam window / 排除 Steam 所有窗口`r`n"
+        . "`;   2=code*                 `; VS Code, VSCodium, ... / 所有 code* 进程`r`n"
+        . "`;   [User-Classes]`r`n"
+        . "`;   1==Chrome_WidgetWin_1   `; class exactly / 类名完全相等`r`n"
+        . "`;   [User-Titles]`r`n"
+        . "`;   1=title:Picture-in-Picture   `; PiP only / 只排画中画`r`n"
+        . "`;   2=* - Notepad           `; title wildcard / 标题通配`r`n"
+        . "`;`r`n"
+        . "`; Hotkeys / 热键：Alt+Shift+X adds the focused process to [User-Processes].`r`n"
+        . "`; DiagnoseWindow (unbound by default) shows which rule matched.`r`n"
+        . "`; Alt+Shift+X 把当前窗口进程加进 [User-Processes]；DiagnoseWindow 显示命中规则。`r`n"
+        . "`; ================================================================`r`n"
         . "`r`n"
 }
 
-global ExclPresetRev := 3
+global ExclPresetRev := 4
 
 global ExclPresetIniText := ""
     . "[Preset-Titles]`r`n"
@@ -1271,35 +1322,6 @@ ParseScrollMonitors(str, maxM := 0) {
     return out
 }
 
-; ---- Parse ScrollableDesktops: "1", "1:2", "1:2,3;3" / 滚动桌面[:屏链] ----
-ParseScrollDesktops(str, maxD := 9, maxM := 0, defChain := 0) {
-    out := Map()
-    for tok in StrSplit(Trim(str), ";") {
-        tok := Trim(tok)
-        if (tok = "")
-            continue
-        parts := StrSplit(tok, ":")
-        dStr := Trim(parts[1])
-        mStr := (parts.Length >= 2) ? Trim(parts[2]) : ""
-        if !IsInteger(dStr) {
-            WMLog("ScrollableDesktops skipped (bad token): " tok)
-            continue
-        }
-        d := Integer(dStr)
-        if (d < 1 || d > maxD) {
-            WMLog("ScrollableDesktops skipped (out of range): " tok)
-            continue
-        }
-        chain := []
-        if (mStr != "")
-            chain := ParseScrollMonitors(mStr, maxM)
-        else if (defChain is Array)
-            chain := defChain.Clone()
-        out[d] := chain
-    }
-    return out
-}
-
 ; ---- ParseLayoutRules / 平铺规则 ----
 ParseLayoutRules(str) {
     result := Map()
@@ -1531,16 +1553,12 @@ GetFrameDelta(hwnd, &dx, &dy, &dw, &dh) {
 }
 
 ; ---- Fit a target rect to the DWM visual frame / 按 DWM 视觉边框修正目标矩形 ----
-; SetWindowPos works on the outer rect. Windows with different frame styles
-; (Explorer's thick resize border vs Steam's custom frame) then show different
-; visual gaps and sizes even when the outer rects are identical.
 FitWindowRect(hwnd, &x, &y, &w, &h) {
     global WTM_FrameFit
     if !WTM_FrameFit
         return false
     if !GetFrameDelta(hwnd, &dx, &dy, &dw, &dh)
         return false
-    ; Ignore nonsensical values from cloaked / special windows.
     if (Abs(dx) > 40 || Abs(dy) > 40 || Abs(dw) > 96 || Abs(dh) > 96)
         return false
     if (w + dw < 40 || h + dh < 40)
@@ -1616,6 +1634,25 @@ SaveLayoutStateForReload() {
     try FileDelete(stateFile)
     catch
     try {
+        if WTM.Active
+            WTM.SaveOrderForDesktop(CurrentDesktop)
+        ; Keep the latest focus of the current desktop if it is a known window.
+        try {
+            fg := WinGetID("A")
+            if (fg && WinExist(fg) && !IsBarWindow(fg)) {
+                found := false
+                if Desktops.Has(CurrentDesktop) {
+                    for h in Desktops[CurrentDesktop]
+                        if (h = fg)
+                            found := true
+                }
+                if !found && WTM.Active && (WTM._OrderIndex(fg) || WTM.Excluded.Has(fg))
+                    found := true
+                if found
+                    DesktopFocus[CurrentDesktop] := fg
+            }
+        } catch {
+        }
         f := FileOpen(stateFile, "w", "UTF-8")
         f.WriteLine("CURRENT=" CurrentDesktop)
         for dNum, winList in Desktops {
@@ -1638,6 +1675,54 @@ SaveLayoutStateForReload() {
         }
         if avParts.Length > 0
             f.WriteLine("AV=" HwndListStr(avParts))
+        ; ---- WTM / scroll state / 平铺状态 ----
+        f.WriteLine("GW=" (WTM.GlobalOn ? 1 : 0))
+        for d, on in WTM.DesktopOn {
+            if on
+                f.WriteLine("WM" d "=1")
+        }
+        for d, on in WTM.DesktopScroll {
+            if on
+                f.WriteLine("WS" d "=1")
+        }
+        for d, hwnd in WTM.DesktopFocusWTM {
+            if (hwnd && WinExist(hwnd))
+                f.WriteLine("WF" d "=" hwnd)
+        }
+        for d, order in WTM.DesktopOrders {
+            parts := []
+            for h in order
+                if WinExist(h)
+                    parts.Push(h)
+            if parts.Length > 0
+                f.WriteLine("WO" d "=" HwndListStr(parts))
+        }
+        for d, ex in WTM.DesktopExcluded {
+            parts := []
+            for h, _ in ex
+                if WinExist(h)
+                    parts.Push(h)
+            if parts.Length > 0
+                f.WriteLine("WX" d "=" HwndListStr(parts))
+        }
+        for d, snap in WTM.ScrollDesktop {
+            view := snap.HasProp("view") ? snap.view : 1
+            pagesStr := ""
+            if snap.HasProp("pages") && snap.pages is Array {
+                for i, g in snap.pages {
+                    inner := ""
+                    if g is Array {
+                        parts := []
+                        for h in g
+                            if WinExist(h)
+                                parts.Push(h)
+                        inner := HwndListStr(parts)
+                    }
+                    pagesStr .= (i = 1 ? "" : ";") . inner
+                }
+            }
+            f.WriteLine("WP" d "=" view "|" pagesStr)
+        }
         f.Close()
     }
 }
@@ -1652,10 +1737,12 @@ HwndListStr(arr) {
 ; ---- Restore desktop layout after Reload / 恢复布局 ----
 RestoreLayoutState() {
     global Desktops, DesktopFocus, CurrentDesktop, AlwaysVisible, ConfigDir
+    global PendingWTMRestore, ReloadAllowFocus
     stateFile := ConfigDir . "\wm_layout.dat"
     if !FileExist(stateFile)
         return false
     restored := false
+    wpRaw := Map()
     try {
         f := FileOpen(stateFile, "r", "UTF-8")
         content := f.Read()
@@ -1703,6 +1790,74 @@ RestoreLayoutState() {
                     DesktopFocus[Integer(m[1])] := hw
                 continue
             }
+            if RegExMatch(line, "i)^GW=([01])$", &m) {
+                WTM.GlobalOn := (m[1] = "1")
+                continue
+            }
+            if RegExMatch(line, "i)^WM(\d+)=1$", &m) {
+                d := Integer(m[1])
+                if d >= 1 && d <= DesktopCount
+                    WTM.DesktopOn[d] := true
+                continue
+            }
+            if RegExMatch(line, "i)^WS(\d+)=1$", &m) {
+                d := Integer(m[1])
+                if d >= 1 && d <= DesktopCount
+                    WTM.DesktopScroll[d] := true
+                continue
+            }
+            if RegExMatch(line, "i)^WF(\d+)=(.+)$", &m) {
+                hw := Integer(Trim(m[2]))
+                if hw && WinExist(hw)
+                    WTM.DesktopFocusWTM[Integer(m[1])] := hw
+                continue
+            }
+            if RegExMatch(line, "i)^WO(\d+)=(.+)$", &m) {
+                parts := []
+                for h in StrSplit(m[2], ",") {
+                    hw := Integer(Trim(h))
+                    if hw && WinExist(hw)
+                        parts.Push(hw)
+                }
+                if parts.Length > 0
+                    WTM.DesktopOrders[Integer(m[1])] := parts
+                continue
+            }
+            if RegExMatch(line, "i)^WX(\d+)=(.+)$", &m) {
+                d := Integer(m[1])
+                ex := Map()
+                for h in StrSplit(m[2], ",") {
+                    hw := Integer(Trim(h))
+                    if hw && WinExist(hw)
+                        ex[hw] := true
+                }
+                if ex.Count > 0
+                    WTM.DesktopExcluded[d] := ex
+                continue
+            }
+            if RegExMatch(line, "i)^WP(\d+)=(\d+)\|(.*)$", &m) {
+                wpRaw[Integer(m[1])] := {view: Integer(m[2]), pages: m[3]}
+                continue
+            }
+        }
+        for d, info in wpRaw {
+            pages := []
+            if (info.pages != "") {
+                for tok in StrSplit(info.pages, ";") {
+                    g := []
+                    if (Trim(tok) != "") {
+                        for h in StrSplit(tok, ",") {
+                            hw := Integer(Trim(h))
+                            if hw && WinExist(hw)
+                                g.Push(hw)
+                        }
+                    }
+                    pages.Push(g)
+                }
+            }
+            if pages.Length = 0
+                pages.Push([])
+            WTM.ScrollDesktop[d] := {pages: pages, view: info.view}
         }
         FileDelete(stateFile)
     }
@@ -1713,11 +1868,41 @@ RestoreLayoutState() {
                 ShowWin(h)
             }
         }
-        for hwnd, _ in AlwaysVisible
+        for hwnd, _ in AlwaysVisible {
             ShowWin(hwnd)
-        if DesktopFocus.Has(CurrentDesktop) && DesktopFocus[CurrentDesktop]
+            try WinSetAlwaysOnTop(1, hwnd)
+            try PinBorder.Add(hwnd)
+        }
+        ; Do not steal focus from a window that was opened during the reload.
+        allowFocus := true
+        try {
+            fg := WinGetID("A")
+            if (fg && WinExist(fg) && DllCall("User32\IsWindowVisible", "Ptr", fg)) {
+                inSaved := false
+                if Desktops.Has(CurrentDesktop) {
+                    for h in Desktops[CurrentDesktop]
+                        if (h = fg)
+                            inSaved := true
+                }
+                if AlwaysVisible.Has(fg)
+                    inSaved := true
+                if WTM.DesktopOrders.Has(CurrentDesktop) {
+                    for h in WTM.DesktopOrders[CurrentDesktop]
+                        if (h = fg)
+                            inSaved := true
+                }
+                if WTM.DesktopExcluded.Has(CurrentDesktop) && WTM.DesktopExcluded[CurrentDesktop].Has(fg)
+                    inSaved := true
+                if !inSaved
+                    allowFocus := false
+            }
+        } catch {
+        }
+        ReloadAllowFocus := allowFocus
+        if allowFocus && DesktopFocus.Has(CurrentDesktop) && DesktopFocus[CurrentDesktop]
                && WinExist(DesktopFocus[CurrentDesktop])
             FocusWindowSafely(DesktopFocus[CurrentDesktop])
+        PendingWTMRestore := WTM.IsDesktopOn(CurrentDesktop)
     }
     return restored
 }
@@ -1751,6 +1936,8 @@ LoadOrInitConfig()
     WMLog("Font: " . FontName . "  |  Bar height: " . Bar_Height . "px", "DEBUG", "Startup")
     WMLog("============================================================", "INFO", "Startup")
     OnExit(LogSessionExit)
+
+WMGuard("Startup: BorderZInit", BorderZInit)
 
 Loop DesktopCount
     Desktops[A_Index] := []
@@ -1786,6 +1973,10 @@ WMGuard("Startup: UpdateStatusBar",        UpdateStatusBar)
 WMGuard("Startup: UpdateClockAndProgress", UpdateClockAndProgress)
 SetTimer(UpdateClockAndProgress, 1000)
 WMGuard("Startup: SetupTrayIcon",          SetupTrayIcon)
+if PendingWTMRestore {
+    PendingWTMRestore := false
+    WMGuard("Startup: RestoreWTM", () => WTM.RestoreFromReload(ReloadAllowFocus))
+}
 OnClipboardChange(OnClipboardChanged)
 
 if (PathWarning != "")
@@ -1913,6 +2104,8 @@ RegisterAllHotkeys() {
     RegHotkey("WinSelect", (*) => WinSelect.Start())
 
     RegHotkey("WTMToggle",     (*) => WTM.Toggle())
+    RegHotkey("WTMToggleCurrent", (*) => WTM.ToggleCurrent())
+    RegHotkey("ScrollToggle",  (*) => WTM.ToggleScroll())
     if (HK["WTMFull"] != HK["ToggleMaximize"])
         RegHotkey("WTMFull",   (*) => WTM.ToggleFull())
     RegHotkey("WTMTrueMax",    (*) => WTM.ToggleTrueMax())
@@ -1975,12 +2168,78 @@ ToggleTopDispatch(*) {
         ToggleTopUnderMouse()
 }
 
+; ---- CloseWindow target resolution / 关闭目标解析 ----
+_CursorRealWindow() {
+    h := _GetHwndUnderMouse()
+    if !h
+        return 0
+    try {
+        cls := WinGetClass(h)
+        if (cls = "Progman" || cls = "WorkerW" || cls = "Shell_TrayWnd" || cls = "Shell_SecondaryTrayWnd")
+            return 0
+    }
+    return h
+}
+
+ResolveCloseWindowTarget() {
+    global CloseWindowTarget
+    cur := _CursorRealWindow()
+    if !cur
+        return 0
+    mode := CloseWindowTarget
+    if (mode = "cursor")
+        return cur
+    if (mode = "focused") {
+        if (WTM.Active && WTM.FocusHwnd && WinExist(WTM.FocusHwnd))
+            return WTM.FocusHwnd
+        h := 0
+        try h := WinGetID("A")
+        return h
+    }
+    ; auto
+    if !WTM.Active
+        return cur
+    ; WTM / scroll: topmost, excluded or unmanaged window under cursor closes itself
+    topEx := 0
+    try topEx := WinGetExStyle(cur)
+    if (WTM.Excluded.Has(cur) || (topEx & 0x8) || IsExcludedWindow(cur)
+     || !WTM._OrderIndex(cur))
+        return cur
+    if (WTM.FocusHwnd && WinExist(WTM.FocusHwnd) && DllCall("User32\IsWindowVisible", "Ptr", WTM.FocusHwnd))
+        return WTM.FocusHwnd
+    return cur
+}
+
+CloseWindowAny(hwnd) {
+    wasWtmFocus := (WTM.Active && WTM.FocusHwnd = hwnd)
+    inWTM := WTM.Active && (WTM._OrderIndex(hwnd) || WTM.Excluded.Has(hwnd) || WTM.BorderMap.Has(hwnd))
+    if (WTM.ManualFull && WTM.ManualFull = hwnd)
+        WTM._ExitFullManual()
+    try {
+        WinClose(hwnd)
+        WTM.RemoveBorder(hwnd)
+        PinBorder.Remove(hwnd)
+    }
+    if WTM.Excluded.Has(hwnd)
+        WTM.Excluded.Delete(hwnd)
+    if wasWtmFocus
+        WTM.FocusHwnd := 0
+    if inWTM {
+        WTM.OnWindowChanged()
+        if wasWtmFocus
+            SetTimer(() => WTM._FocusAfterClose(), -120)
+    } else {
+        ShowOSD("Closing Window...")
+        WTM.OnWindowChanged()
+    }
+}
+
 ; ---- CloseWindow / 关闭分发 ----
 CloseWindowDispatch(*) {
-    if WTM.Active
-        WTM.CloseFocused()
-    else
-        CloseWindowUnderMouse()
+    hwnd := ResolveCloseWindowTarget()
+    if (!hwnd || !WinExist(hwnd))
+        return
+    CloseWindowAny(hwnd)
 }
 
 ; ==============================================================================
@@ -2207,6 +2466,13 @@ TransparencyStep=10
 ;   off = never pause / 从不暂停
 ; Legacy on == all; migrated automatically / 旧值 on 等价 all，自动迁移
 PauseOnFullscreen=bar
+; Close-window target: auto | cursor | focused / 关闭窗口目标
+;   auto   = normal: window under cursor; WTM: focused window
+;            (topmost / excluded windows under cursor always close directly)
+;   cursor = window under cursor (WTM included)
+;   focused = focused / foreground window
+; Cursor not over any window = nothing is closed. / 光标不在任何窗口上时不关闭
+CloseWindowTarget=auto
 
 [Theme]
 ; All colors support gradients / 颜色支持渐变
@@ -2321,7 +2587,7 @@ RoundedCorners=on
 Radius=10
 ; Corner mode: all | top | bottom / 圆角模式
 CornerMode=all
-; WTM tiling gap in px / WTM 平铺间隙
+; Legacy WTM gap fallback; WTM uses [Tiling] WTMGap / 旧位置，现由 [Tiling] WTMGap 取代
 Gap=10
 ; WTM resize step / WTM 调整步长
 SizeStep=3
@@ -2341,11 +2607,11 @@ PinRounded=off
 PinRadius=0
 
 [Tiling]
-; Smart-tile gap in px, may be negative / 智能平铺间隙，可为负
+; Smart-tile gap in px, may be negative. Only Alt+D / WinSelect. / 智能平铺间隙（仅 Alt+D / WinSelect）
 Gap=15
-; WTM gap in px; empty falls back to [Border] Gap / WTM 间隙，留空回落到 [Border] Gap
+; WTM gap in px. Separate from Gap; empty falls back to [Border] Gap. / WTM 间隙，独立于 Gap；留空回落到 [Border] Gap
 WTMGap=
-; Move/resize animation in ms, 0 = instant / 平铺动画时长，0 为关闭
+; Move/resize/card-flip/cross-monitor animation in ms, 0 = instant / 平铺/翻卡/跨屏动画，0 为关闭
 AnimationDuration=0
 ; Animation timer interval in ms (4-50); lower is smoother but costs more CPU / 动画帧间隔
 AnimationFrameMs=12
@@ -2353,13 +2619,13 @@ AnimationFrameMs=12
 ResizeStep=20
 ; Tile always-on-top windows / 置顶窗口是否参与平铺
 TileAlwaysOnTop=off
-; Fit visible DWM frame instead of the invisible resize border / 按可见边框对齐窗口
+; Align the visible DWM frame instead of the invisible resize border.
+; Fixes Explorer/Steam size and gap differences. / 按可见边框对齐，修正不同边框样式的尺寸/间隙差
 FrameFit=on
-; Scrollable tiling: desktop or desktop:monitor list (1:2,3); empty = off / 滚动桌面[:屏链]
-ScrollableDesktops=
-; Monitor chain for scrollable desktops, left-to-right (e.g. 1,2); empty = all monitors in screen order / 滚动显示器链
+; Scroll tiling default monitor chain order, left-to-right; empty = all monitors by screen position.
+; Scroll mode is toggled per desktop at runtime (hotkey ScrollToggle). / 卷轴默认显示器链，留空按屏幕位置；卷轴模式由每桌面热键开关
 ScrollMonitors=
-; Chain axis: horizontal | vertical / 链条方向
+; Chain axis: horizontal | vertical. Does not rotate tiling inside one monitor. / 链条方向，不改变单屏内部布局
 ScrollAxis=horizontal
 ; Custom layout rules: M,N,I,X,Y;... (full docs in docs/config-reference.md)
 ;   M = monitor ("*" = all), N = window count, I = window index
@@ -2544,6 +2810,10 @@ PieMenuTrigger=~Space & RButton
 WinSelect=Alt+S
 
 WTMToggle=Alt+Shift+D
+; Toggle WTM only on the current desktop; empty = unbound / 仅切换当前桌面 WTM，留空不绑定
+WTMToggleCurrent=
+; Toggle scroll tiling on the current desktop (scroll implies WTM; off also exits WTM); empty = unbound / 当前桌面卷轴，留空不绑定
+ScrollToggle=
 WTMFocusLeft=Alt+H
 WTMFocusDown=Alt+J
 WTMFocusUp=Alt+K
@@ -2635,6 +2905,9 @@ WTMShrinkHeight=Ctrl+Shift+K
 
     TransparencyStep := Max(1, Min(50, SafeInt(IniRead(ConfigFile, "General", "TransparencyStep", "20"), 20)))
     PauseOnFullscreenMode := PauseModeRead(IniRead(ConfigFile, "General", "PauseOnFullscreen", "bar"), "bar")
+    CloseWindowTarget := StrLower(Trim(IniRead(ConfigFile, "General", "CloseWindowTarget", "auto")))
+    if !(CloseWindowTarget = "auto" || CloseWindowTarget = "cursor" || CloseWindowTarget = "focused")
+        CloseWindowTarget := "auto"
 
     Border_Enable := CfgRead("Border", "Enable", "on", ["Border","DragEnable"], ["BorderDrag","Enable"])
 
@@ -2710,8 +2983,7 @@ WTMShrinkHeight=Ctrl+Shift+K
         DesktopCount := 1
     if (DesktopCount > 9)
         DesktopCount := 9
-    _scrollChainDefault := ParseScrollMonitors(IniRead(ConfigFile, "Tiling", "ScrollMonitors", ""), MonitorGetCount())
-    WTM_ScrollDesktops := ParseScrollDesktops(IniRead(ConfigFile, "Tiling", "ScrollableDesktops", ""), DesktopCount, MonitorGetCount(), _scrollChainDefault)
+    WTM_ScrollChainDefault := ParseScrollMonitors(IniRead(ConfigFile, "Tiling", "ScrollMonitors", ""), MonitorGetCount())
     WTM_ScrollAxis := StrLower(Trim(IniRead(ConfigFile, "Tiling", "ScrollAxis", "horizontal")))
     if (WTM_ScrollAxis != "vertical")
         WTM_ScrollAxis := "horizontal"
@@ -2816,7 +3088,7 @@ WTMShrinkHeight=Ctrl+Shift+K
                "SnapLeft","SnapRight","SnapUp","SnapDown",
                "LaunchTerminal","EditFile","PowerMenu","ClipboardHistory",
                "DragMove","DragResize","PieMenuTrigger","WinSelect",
-               "WTMToggle","WTMFocusLeft","WTMFocusDown","WTMFocusUp","WTMFocusRight",
+               "WTMToggle","WTMToggleCurrent","ScrollToggle","WTMFocusLeft","WTMFocusDown","WTMFocusUp","WTMFocusRight",
                "WTMMoveLeft","WTMMoveDown","WTMMoveUp","WTMMoveRight","WTMFull",
                "WTMTrueMax","WTMOverview",
                "WTMMoveMonLeft","WTMMoveMonRight","WTMMoveMonUp","WTMMoveMonDown",
@@ -2837,6 +3109,8 @@ WTMShrinkHeight=Ctrl+Shift+K
         "DragMove","Alt+LButton","DragResize","Alt+RButton","PieMenuTrigger","~Space & RButton",
         "WinSelect","Alt+S",
         "WTMToggle","Alt+Shift+D",
+        "WTMToggleCurrent","",
+        "ScrollToggle","",
         "WTMFocusLeft","Alt+H","WTMFocusDown","Alt+J","WTMFocusUp","Alt+K","WTMFocusRight","Alt+L",
         "WTMMoveLeft","Alt+Shift+H","WTMMoveDown","Alt+Shift+J",
         "WTMMoveUp","Alt+Shift+K","WTMMoveRight","Alt+Shift+L",
@@ -3373,6 +3647,16 @@ _WM_OnCopyData(wParam, lParam, msgNum, hwnd) {
     if !lpData || !cbData
         return false
     text := RTrim(StrGet(lpData, cbData // 2, "UTF-16"), Chr(0))
+    if (SubStr(text, 1, 7) = "WINDOW:")
+        return _ExtEnqueue(SubStr(text, 8), wParam)
+    if (SubStr(text, 1, 4) = "POS:")
+        return _ExtHandlePos(SubStr(text, 5))
+    if (SubStr(text, 1, 13) = "QUERY:DESKTOP") {
+        rest := SubStr(text, 14)
+        if (SubStr(rest, 1, 1) = ":")
+            rest := SubStr(rest, 2)
+        return _ExtQueryDesktop(ExtParseKv(rest), wParam)
+    }
     if (SubStr(text, 1, 4) = "OSD:") {
         payload := SubStr(text, 5)
         dur := 1000, optsStr := ""
@@ -3433,6 +3717,575 @@ _WM_OnCopyData(wParam, lParam, msgNum, hwnd) {
     return false
 }
 
+; ---- External window placement interface / 外部窗口投递 ----
+; Commands (WM_COPYDATA to the AHK window):
+;   WINDOW:desktop=2,pid=1234,class=Notepad,pos=0,0,1/2,1,mon=1,tile=0,timeout=3000
+;   POS:hwnd=0x1234,mon=1,pos=0,0,1/2,1,tile=0
+;   QUERY:DESKTOP[:hwnd=0x...|pid=N]   (reply = desktop number via LRESULT)
+; pos/x/y/w/h use config-style fractions: 1 = full, 1/2 = half, 0.25 or 25% also accepted.
+
+ExtParseKv(str) {
+    out := Map()
+    lastKey := ""
+    for part in StrSplit(str, ",") {
+        part := Trim(part)
+        if (part = "")
+            continue
+        p := InStr(part, "=")
+        if !p {
+            ; pos=0,0,1/2,1 contains commas / pos 值内允许逗号
+            if (lastKey = "pos")
+                out["pos"] := out["pos"] . "," part
+            continue
+        }
+        k := StrLower(Trim(SubStr(part, 1, p - 1)))
+        v := Trim(SubStr(part, p + 1))
+        if (k != "") {
+            out[k] := v
+            lastKey := k
+        }
+    }
+    return out
+}
+
+_ExtFracVal(s, def) {
+    s := Trim(s)
+    if (s = "")
+        return def
+    if (SubStr(s, -1) = "%") {
+        n := SubStr(s, 1, StrLen(s) - 1)
+        return IsNumber(n) ? (n + 0) / 100 : def
+    }
+    if InStr(s, "/") {
+        p := StrSplit(s, "/")
+        if (p.Length = 2 && IsNumber(Trim(p[1])) && IsNumber(Trim(p[2])) && (p[2] + 0) != 0)
+            return (Trim(p[1]) + 0) / (Trim(p[2]) + 0)
+        return def
+    }
+    return IsNumber(s) ? (s + 0) : def
+}
+
+; ---- Window appearance options / 窗口外观参数 ----
+; Keys accepted by WINDOW: and POS: (all optional):
+;   top=on|off            always-on-top / 置顶
+;   wop=10..100|off       window opacity percent; off removes transparency / 窗口不透明度
+;   border=on|off         draw a custom border around the window / 绘制外部边框
+;   bcolor=RRGGBB[+RRGGBB...]  solid or gradient (+ separates colors) / 边框颜色或渐变
+;   bmode=full|top        full frame or top strip / 边框模式：整框或顶条
+;   bthick=0..100         thickness, same 0-100 scale as [Border] Thickness / 粗细
+;   boffset / boffsettop  outward offset, same scale as [Border] Offset(OffsetTop) / 间距
+;   bopacity=0..100       border opacity percent / 边框透明度
+;   brounded=on|off       rounded corners / 圆角开关
+;   bradius=N             corner radius in px / 圆角半径
+; Short aliases: bc, bm, bt, bo, bot, bop, br, brad.
+
+_ExtOnOff(v, def := false) {
+    s := StrLower(Trim(v))
+    if (s = "on" || s = "1" || s = "true" || s = "yes")
+        return true
+    if (s = "off" || s = "0" || s = "false" || s = "no")
+        return false
+    return def
+}
+
+_ExtColorNorm(v) {
+    return StrReplace(StrReplace(Trim(v), "+", ","), "|", ",")
+}
+
+_ExtApplyProps(hwnd, kv) {
+    global ExtBorderFrames, Border_FocusColor, Border_Thickness, Border_Offset
+    global Border_OffsetTop, Border_Opacity, Border_Rounded, Border_Radius, Border_Mode
+    if (!hwnd || !WinExist(hwnd))
+        return
+    if kv.Has("top")
+        try WinSetAlwaysOnTop(_ExtOnOff(kv["top"], false), hwnd)
+    if (kv.Has("wop") || kv.Has("wopacity")) {
+        v := StrLower(Trim(kv.Has("wop") ? kv["wop"] : kv["wopacity"]))
+        if (v = "off" || v = "0") {
+            try WinSetTransparent("Off", hwnd)
+        } else if IsNumber(v) {
+            try WinSetTransparent(Pct2Alpha(Max(1, Min(100, Integer(v)))), hwnd)
+        }
+    }
+
+    borderKeys := ["bcolor", "bc", "bthick", "bt", "boffset", "bo"
+                 , "boffsettop", "bot", "bopacity", "bop", "bradius", "brad"
+                 , "brounded", "br", "bmode", "bm"]
+    want := ExtBorderFrames.Has(hwnd)
+    if kv.Has("border") {
+        want := _ExtOnOff(kv["border"], want)
+    } else if !want {
+        for k in borderKeys {
+            if kv.Has(k) {
+                want := true
+                break
+            }
+        }
+    }
+    if !want {
+        if ExtBorderFrames.Has(hwnd) {
+            rec := ExtBorderFrames[hwnd]
+            try rec.frame.Destroy()
+            ExtBorderFrames.Delete(hwnd)
+            if (ExtBorderFrames.Count = 0)
+                SetTimer(_ExtBorderTick, 0)
+        }
+        return
+    }
+
+    old := ExtBorderFrames.Has(hwnd) ? ExtBorderFrames[hwnd] : 0
+    color := old ? old.color : Border_FocusColor
+    if kv.Has("bcolor")
+        color := _ExtColorNorm(kv["bcolor"])
+    else if kv.Has("bc")
+        color := _ExtColorNorm(kv["bc"])
+    thick := old ? old.thick : Border_Thickness
+    if (kv.Has("bthick") || kv.Has("bt")) {
+        n := SafeInt(kv.Has("bthick") ? kv["bthick"] : kv["bt"], -1)
+        if (n >= 0)
+            thick := Pct2Border(n)
+    }
+    off := old ? old.off : Border_Offset
+    if (kv.Has("boffset") || kv.Has("bo")) {
+        n := SafeInt(kv.Has("boffset") ? kv["boffset"] : kv["bo"], -1)
+        if (n >= 0)
+            off := Pct2Border(n)
+    }
+    offTop := old ? old.offTop : Border_OffsetTop
+    if (kv.Has("boffsettop") || kv.Has("bot")) {
+        n := SafeInt(kv.Has("boffsettop") ? kv["boffsettop"] : kv["bot"], -1)
+        if (n >= 0)
+            offTop := Pct2Border(n)
+    }
+    alpha := old ? old.alpha : Border_Opacity
+    if (kv.Has("bopacity") || kv.Has("bop")) {
+        n := SafeInt(kv.Has("bopacity") ? kv["bopacity"] : kv["bop"], -1)
+        if (n >= 0)
+            alpha := Pct2Alpha(n)
+    }
+    radius := old ? old.radius : Border_Radius
+    if (kv.Has("bradius") || kv.Has("brad")) {
+        n := SafeInt(kv.Has("bradius") ? kv["bradius"] : kv["brad"], -1)
+        if (n >= 0)
+            radius := n
+    }
+    rounded := old ? old.rounded : (Border_Rounded = "on")
+    if (kv.Has("brounded") || kv.Has("br"))
+        rounded := _ExtOnOff(kv.Has("brounded") ? kv["brounded"] : kv["br"], rounded)
+    mode := old ? old.mode : Border_Mode
+    if (kv.Has("bmode") || kv.Has("bm")) {
+        mv := StrLower(Trim(kv.Has("bmode") ? kv["bmode"] : kv["bm"]))
+        if (mv = "full" || mv = "top")
+            mode := mv
+    }
+
+    if old && old.color = color && old.thick = thick && old.off = off && old.offTop = offTop
+        && old.alpha = alpha && old.radius = radius && old.rounded = rounded && old.mode = mode
+        return
+
+    if old {
+        try old.frame.Destroy()
+        ExtBorderFrames.Delete(hwnd)
+    }
+    fr := BorderFrame(color, alpha)
+    ExtBorderFrames[hwnd] := {frame: fr, color: color, thick: thick, off: off
+        , offTop: offTop, alpha: alpha, radius: radius, rounded: rounded, mode: mode}
+    SetTimer(_ExtBorderTick, Border_RefreshMs)
+    _ExtBorderTick()
+}
+
+_ExtBorderTick() {
+    global ExtBorderFrames
+    if (ExtBorderFrames.Count = 0) {
+        SetTimer(_ExtBorderTick, 0)
+        return
+    }
+    snap := BorderZSnapshot()
+    for hwnd, rec in ExtBorderFrames.Clone() {
+        if !WinExist(hwnd) {
+            try rec.frame.Destroy()
+            ExtBorderFrames.Delete(hwnd)
+            continue
+        }
+        try {
+            if !DllCall("User32\IsWindowVisible", "Ptr", hwnd) || (WinGetMinMax(hwnd) = -1) {
+                rec.frame.Hide()
+                continue
+            }
+            if !GetWindowVisualRect(hwnd, &x, &y, &w, &h)
+                continue
+        } catch {
+            continue
+        }
+        x -= rec.off, y -= (rec.off + rec.offTop), w += 2 * rec.off, h += 2 * rec.off + rec.offTop
+        rad := rec.rounded ? rec.radius : 0
+        BorderEnginePlace(rec.frame, hwnd, x, y, w, h, rec.thick, rad
+            , rec.alpha, rec.mode, snap)
+    }
+    if (ExtBorderFrames.Count = 0)
+        SetTimer(_ExtBorderTick, 0)
+}
+
+_ExtBordersDestroyAll() {
+    global ExtBorderFrames
+    for hwnd, rec in ExtBorderFrames.Clone() {
+        try rec.frame.Destroy()
+        ExtBorderFrames.Delete(hwnd)
+    }
+    SetTimer(_ExtBorderTick, 0)
+}
+
+_ExtParsePos(req) {
+    kv := req.kv
+    if kv.Has("pos") {
+        parts := StrSplit(kv["pos"], ",")
+        if (parts.Length = 4) {
+            for i, key in ["x", "y", "w", "h"] {
+                if !kv.Has(key)
+                    kv[key] := Trim(parts[i])
+            }
+        }
+    }
+    return (kv.Has("x") || kv.Has("y") || kv.Has("w") || kv.Has("h"))
+}
+
+_ExtResolveMonitor(kv, hwnd := 0) {
+    v := kv.Has("mon") ? Trim(StrLower(kv["mon"])) : ""
+    cnt := MonitorGetCount()
+    if (v = "cursor") {
+        MouseGetPos(&mx, &my)
+        m := GetMonitorIndexAtPoint(mx, my)
+        if (m >= 1 && m <= cnt)
+            return m
+    }
+    if (v = "primary")
+        return MonitorGetPrimary()
+    if IsInteger(v) {
+        m := Integer(v)
+        if (m >= 1 && m <= cnt)
+            return m
+    }
+    if hwnd {
+        try {
+            m := GetMonitorIndex(hwnd)
+            if (m >= 1 && m <= cnt)
+                return m
+        }
+    }
+    return MonitorGetPrimary()
+}
+
+_ExtPlaceWindow(hwnd, req) {
+    if !_ExtParsePos(req)
+        return
+    kv := req.kv
+    m := _ExtResolveMonitor(kv, hwnd)
+    MonitorGetWorkArea(m, &L, &T, &R, &B)
+    BarReserve(m, &L, &T, &R, &B)
+    aw := R - L, ah := B - T
+    if (aw <= 0 || ah <= 0)
+        return
+    fx := _ExtFracVal(kv.Has("x") ? kv["x"] : "", 0)
+    fy := _ExtFracVal(kv.Has("y") ? kv["y"] : "", 0)
+    fw := _ExtFracVal(kv.Has("w") ? kv["w"] : "", 1)
+    fh := _ExtFracVal(kv.Has("h") ? kv["h"] : "", 1)
+    rx := L + Round(fx * aw), ry := T + Round(fy * ah)
+    rw := Max(1, Round(fw * aw)), rh := Max(1, Round(fh * ah))
+    try {
+        if (WinGetMinMax(hwnd) != 0)
+            WinRestore(hwnd)
+    }
+    try FitWindowRect(hwnd, &rx, &ry, &rw, &rh)
+    try WinMove(rx, ry, rw, rh, hwnd)
+}
+
+_ExtTileMonitor(m) {
+    if WTM.Active {
+        WTM.OnWindowChanged()
+        return
+    }
+    wins := GetVisibleWindowsOnMonitor(m)
+    if (wins.Length > 0)
+        try TileWindowsOnMonitor(wins, m, Tile_Gap, true)
+}
+
+_ExtMatchHwnd(h, req) {
+    global Border_Hwnds
+    try {
+        if (req.HasProp("sender") && req.sender && h = req.sender)
+            return false
+        if Border_Hwnds.Has(h) || IsBarWindow(h)
+            return false
+        if (WinGetPID(h) = DllCall("GetCurrentProcessId", "UInt"))
+            return false
+        if !DllCall("User32\IsWindowVisible", "Ptr", h)
+            return false
+        if !(WinGetStyle(h) & 0x10000000)
+            return false
+        cl := 0
+        DllCall("dwmapi\DwmGetWindowAttribute", "Ptr", h, "UInt", 14, "Int*", &cl, "UInt", 4)
+        if cl
+            return false
+        if (WinGetMinMax(h) = -1)
+            return false
+        WinGetPos(,, &ww, &wh, h)
+        if (ww < 2 || wh < 2)
+            return false
+        cls := WinGetClass(h)
+        if (cls = "Progman" || cls = "WorkerW" || cls = "Shell_TrayWnd" || cls = "Shell_SecondaryTrayWnd")
+            return false
+        kv := req.kv
+        title := WinGetTitle(h)
+        if (title = "" && !kv.Has("class"))
+            return false
+        pid := WinGetPID(h)
+        if (kv.Has("pid") && IsInteger(Trim(kv["pid"]))) {
+            if (pid != Integer(Trim(kv["pid"])))
+                return false
+        }
+        if kv.Has("exe") {
+            pname := StrLower(_StripExe(ProcessGetName(pid)))
+            if (pname != StrLower(_StripExe(kv["exe"])))
+                return false
+        }
+        if kv.Has("class") {
+            if !(WinGetClass(h) = kv["class"] || StrLower(WinGetClass(h)) = StrLower(kv["class"]))
+                return false
+        }
+        if kv.Has("title") {
+            if !InStr(title, kv["title"], false)
+                return false
+        }
+        if kv.Has("title_re") {
+            if !RegExMatch(title, kv["title_re"])
+                return false
+        }
+        return true
+    } catch {
+        return false
+    }
+}
+
+_ExtCandidates(req, allowAssigned := false) {
+    global ExtAssigned
+    out := []
+    try ids := WinGetList(,, "Program Manager")
+    catch
+        return out
+    for h in ids {
+        if (!allowAssigned && ExtAssigned.Has(h))
+            continue
+        if req.skip.Has(h)
+            continue
+        if _ExtMatchHwnd(h, req)
+            out.Push(h)
+    }
+    return out
+}
+
+_ExtExecuteWindow(hwnd, req) {
+    global CurrentDesktop, Desktops, AlwaysVisible, DesktopFocus
+    global ExtAssigned, Ext_DeferredTile
+    if (!hwnd || !WinExist(hwnd))
+        return false
+    kv := req.kv
+    target := CurrentDesktop
+    if (kv.Has("desktop") && IsInteger(Trim(kv["desktop"]))) {
+        d := Integer(Trim(kv["desktop"]))
+        if (d >= 1 && d <= DesktopCount)
+            target := d
+    }
+    if AlwaysVisible.Has(hwnd) {
+        AlwaysVisible.Delete(hwnd)
+        try PinBorder.Remove(hwnd)
+    }
+    _RemoveFromAllDesktops(hwnd)
+    if !Desktops.Has(target)
+        Desktops[target] := []
+    Desktops[target].InsertAt(1, hwnd)
+    DesktopFocus[target] := hwnd
+    ExtAssigned[hwnd] := true
+    doTile := kv.Has("tile") && kv["tile"] != "" && kv["tile"] != "0"
+    if (target = CurrentDesktop) {
+        if WTM.Active {
+            _ExtApplyProps(hwnd, kv)
+            WTM.OnWindowChanged()
+        } else {
+            _ExtPlaceWindow(hwnd, req)
+            _ExtApplyProps(hwnd, kv)
+            if doTile
+                _ExtTileMonitor(_ExtResolveMonitor(kv, hwnd))
+            else
+                try WinMoveTop(hwnd)
+        }
+    } else {
+        ; Place while still visible so restore coordinates are valid, then hide.
+        if _ExtParsePos(req)
+            _ExtPlaceWindow(hwnd, req)
+        _ExtApplyProps(hwnd, kv)
+        HideWin(hwnd)
+        if (ExtBorderFrames.Has(hwnd))
+            try ExtBorderFrames[hwnd].frame.Hide()
+        if doTile && !WTM.IsDesktopOn(target)
+            Ext_DeferredTile[target] := _ExtResolveMonitor(kv, hwnd)
+    }
+    WMLog("Ext window hwnd=" hwnd " -> desktop " target, "INFO", "Ext")
+    return true
+}
+
+_ExtEnqueue(rest, senderHwnd) {
+    global ExtPending
+    kv := ExtParseKv(rest)
+    if (kv.Count = 0)
+        return 0
+    req := {kv: kv, skip: Map(), sender: senderHwnd, deadline: 0}
+    timeout := 3000
+    if (kv.Has("timeout") && IsInteger(Trim(kv["timeout"])))
+        timeout := Max(0, Min(60000, Integer(Trim(kv["timeout"]))))
+    req.deadline := A_TickCount + timeout
+    if kv.Has("hwnd") {
+        hs := Trim(kv["hwnd"])
+        h := 0
+        try h := Integer(hs)
+        if (h && WinExist(h)) {
+            if _ExtExecuteWindow(h, req)
+                return 1
+        }
+        WMLog("Ext window bad hwnd=" hs, "WARN", "Ext")
+        return 0
+    }
+    if kv.Has("pid") {
+        cands := _ExtCandidates(req)
+        if (cands.Length > 0) {
+            _ExtExecuteWindow(cands[1], req)
+            return 1
+        }
+    } else {
+        ; Non-pid matching: only windows that appear after this request.
+        for h in _ExtCandidates(req)
+            req.skip[h] := true
+    }
+    ExtPending.Push(req)
+    SetTimer(_ExtPumpTick, 100)
+    WMLog("Ext window request pending: " rest, "INFO", "Ext")
+    return 1
+}
+
+_ExtHandlePos(rest) {
+    kv := ExtParseKv(rest)
+    if (kv.Count = 0)
+        return 0
+    req := {kv: kv, skip: Map(), sender: 0, deadline: A_TickCount}
+    h := 0
+    if kv.Has("hwnd") {
+        try h := Integer(Trim(kv["hwnd"]))
+    } else {
+        cands := _ExtCandidates(req, true)
+        if (cands.Length > 0)
+            h := cands[1]
+    }
+    if (!h || !WinExist(h))
+        return 0
+    if kv.Has("desktop") {
+        return _ExtExecuteWindow(h, req) ? 1 : 0
+    }
+    _ExtPlaceWindow(h, req)
+    _ExtApplyProps(h, kv)
+    if (kv.Has("tile") && kv["tile"] != "" && kv["tile"] != "0")
+        _ExtTileMonitor(_ExtResolveMonitor(kv, h))
+    return 1
+}
+
+_ExtOnWindowShown(h) {
+    global ExtPending, ExtAssigned
+    if (ExtPending.Length = 0)
+        return
+    if ExtAssigned.Has(h)
+        return
+    idx := 0
+    for i, req in ExtPending {
+        if req.skip.Has(h)
+            continue
+        if _ExtMatchHwnd(h, req) {
+            idx := i
+            break
+        }
+    }
+    if !idx
+        return
+    req := ExtPending.RemoveAt(idx)
+    if (ExtPending.Length = 0)
+        SetTimer(_ExtPumpTick, 0)
+    _ExtExecuteWindow(h, req)
+}
+
+_ExtPumpTick() {
+    global ExtPending
+    if (ExtPending.Length = 0) {
+        SetTimer(_ExtPumpTick, 0)
+        return
+    }
+    now := A_TickCount
+    i := 1
+    while (i <= ExtPending.Length) {
+        if (now > ExtPending[i].deadline) {
+            WMLog("Ext window request timeout", "WARN", "Ext")
+            ExtPending.RemoveAt(i)
+        } else {
+            i += 1
+        }
+    }
+    i := 1
+    while (i <= ExtPending.Length) {
+        req := ExtPending[i]
+        cands := _ExtCandidates(req)
+        if (cands.Length > 0) {
+            h := cands[1]
+            ExtPending.RemoveAt(i)
+            _ExtExecuteWindow(h, req)
+        } else {
+            i += 1
+        }
+    }
+    if (ExtPending.Length = 0)
+        SetTimer(_ExtPumpTick, 0)
+}
+
+_ExtQueryDesktop(kv, senderHwnd := 0) {
+    global CurrentDesktop, Desktops, AlwaysVisible
+    h := 0
+    if kv.Has("hwnd") {
+        try h := Integer(Trim(kv["hwnd"]))
+    } else if kv.Has("pid") && IsInteger(Trim(kv["pid"])) {
+        pid := Integer(Trim(kv["pid"]))
+        for hh in WinGetList() {
+            try {
+                if (WinGetPID(hh) = pid && DllCall("User32\IsWindowVisible", "Ptr", hh)
+                 && WinGetTitle(hh) != "") {
+                    h := hh
+                    break
+                }
+            }
+        }
+    } else {
+        h := senderHwnd
+    }
+    if (!h || !WinExist(h))
+        return 0
+    if AlwaysVisible.Has(h)
+        return CurrentDesktop
+    for d, list in Desktops {
+        for x in list
+            if (x = h)
+                return d
+    }
+    try {
+        if DllCall("User32\IsWindowVisible", "Ptr", h) && (WinGetMinMax(h) != -1)
+            return CurrentDesktop
+    }
+    return 0
+}
+
 ; ---- Refresh external widgets on all bars / 推送刷新所有 bar 的外部部件 ----
 UpdateExternalWidgets(slot := 0) {
     global Bars
@@ -3451,6 +4304,7 @@ class BorderFrame {
     Gui   := ""
     Color := ""
     Owner := 0
+    EngineSig := ""
     LastW := -1, LastH := -1, LastT := -1, LastR := -1
     LastMode := ""
     LastPX := -99999, LastPY := -99999, LastPW := -1, LastPH := -1
@@ -3461,11 +4315,13 @@ class BorderFrame {
     BigGradBM := 0
 
     __New(color, opacity) {
+        global Border_Hwnds
         pc := ParseColor(color)
         g := Gui("-Caption +ToolWindow +E0x20 -DPIScale")
         g.BackColor := pc.first
         g.Show("NoActivate x-3000 y-3000 w10 h10")
         try g.Title := "AHKWM_BORDER"
+        try Border_Hwnds[g.Hwnd] := true
         try WinSetTransparent(opacity, g.Hwnd)
         this.Gui      := g
         this.Color    := color
@@ -3619,25 +4475,234 @@ class BorderFrame {
     }
 
     Destroy() {
+        global Border_Hwnds
         if IsObject(this.Gui) {
             try {
-                if (this.Gui.Hwnd)
+                if (this.Gui.Hwnd) {
+                    Border_Hwnds.Delete(this.Gui.Hwnd)
                     DllCall("User32\DestroyWindow", "Ptr", this.Gui.Hwnd)
+                }
             }
         }
         this.Gui := ""
     }
 }
 
+; ---- Border engine: one z-order + occlusion rule for all border kinds ----
+; Every border (pin / drag / WTM / all-window) is anchored to its owner window:
+;   z-order : border sits directly above owner inside owner's topmost/normal band
+;   clipping: border region = frame shape minus every visible window above owner
+; Window z-order changes are forwarded by WinEvent hooks (foreground + reorder).
+BorderZInit() {
+    global Border_ZHelperGui, Border_ZHelperHwnd, Border_ZCb, Border_ZHookFg, Border_ZHookRe, Border_ZHookShow
+    if Border_ZHelperHwnd
+        return
+    Border_ZHelperGui := Gui("-Caption +ToolWindow -DPIScale")
+    Border_ZHelperHwnd := Border_ZHelperGui.Hwnd
+    OnMessage(0x8001, _BorderZOnNotify)
+    Border_ZCb := CallbackCreate(_BorderZEventProc, "F", 7)
+    ; EVENT_SYSTEM_FOREGROUND = 0x0003; EVENT_OBJECT_REORDER = 0x8004; EVENT_OBJECT_SHOW = 0x8002
+    Border_ZHookFg := DllCall("SetWinEventHook", "UInt", 0x0003, "UInt", 0x0003
+        , "Ptr", 0, "Ptr", Border_ZCb, "UInt", 0, "UInt", 0, "UInt", 0x0002, "Ptr")
+    Border_ZHookRe := DllCall("SetWinEventHook", "UInt", 0x8004, "UInt", 0x8004
+        , "Ptr", 0, "Ptr", Border_ZCb, "UInt", 0, "UInt", 0, "UInt", 0x0002, "Ptr")
+    Border_ZHookShow := DllCall("SetWinEventHook", "UInt", 0x8002, "UInt", 0x8002
+        , "Ptr", 0, "Ptr", Border_ZCb, "UInt", 0, "UInt", 0, "UInt", 0x0002, "Ptr")
+}
+
+_BorderZEventProc(hHook, event, hwnd, idObject, idChild, dwThread, dwTime) {
+    global Border_ZHelperHwnd
+    if Border_ZHelperHwnd
+        PostMessage(0x8001, event, hwnd, , Border_ZHelperHwnd)
+}
+
+_BorderZOnNotify(wParam, lParam, msg, hwnd) {
+    if (wParam = 0x8002 && lParam) {
+        try _ExtOnWindowShown(lParam)
+    }
+    try {
+        if PinBorder.Started
+            PinBorder.Tick()
+    }
+    try {
+        if WTM.Active && !WTM.Overview
+            WTM.RefreshBorder()
+    }
+    try {
+        if AllBorders.Active
+            AllBorders.Tick()
+    }
+    try {
+        if ExtBorderFrames.Count > 0
+            _ExtBorderTick()
+    }
+}
+
+; Visible top-level windows, top-to-bottom. Own border windows are skipped.
+BorderZSnapshot() {
+    global Border_Hwnds
+    snap := {ids: Map(), list: []}
+    h := DllCall("GetTopWindow", "Ptr", 0, "Ptr")
+    while h {
+        next := DllCall("GetWindow", "Ptr", h, "UInt", 2, "Ptr")
+        try {
+            if !Border_Hwnds.Has(h) && DllCall("User32\IsWindowVisible", "Ptr", h) {
+                cl := 0
+                try DllCall("dwmapi\DwmGetWindowAttribute", "Ptr", h, "UInt", 14, "Int*", &cl, "UInt", 4)
+                if !cl && (WinGetMinMax(h) != -1) {
+                    if GetWindowVisualRect(h, &rx, &ry, &rw, &rh) && rw >= 2 && rh >= 2 {
+                        snap.list.Push({hw: h, x: rx, y: ry, w: rw, h: rh})
+                        snap.ids[h] := snap.list.Length
+                    }
+                }
+            }
+        } catch {
+        }
+        h := next
+    }
+    return snap
+}
+
+; Window rects above owner, clamped to frame-local coordinates / 边框局部坐标
+BorderZClips(snap, owner, bx, by, bw, bh) {
+    clips := []
+    if !IsObject(snap) || !snap.ids.Has(owner)
+        return clips
+    oIdx := snap.ids[owner]
+    for item in snap.list {
+        if (snap.ids[item.hw] >= oIdx)
+            break
+        if (item.x + item.w <= bx || bx + bw <= item.x
+         || item.y + item.h <= by || by + bh <= item.y)
+            continue
+        x1 := Max(0, item.x - bx), y1 := Max(0, item.y - by)
+        x2 := Min(bw, item.x + item.w - bx), y2 := Min(bh, item.y + item.h - by)
+        if (x2 > x1 && y2 > y1)
+            clips.Push({x: x1, y: y1, w: x2 - x1, h: y2 - y1})
+    }
+    return clips
+}
+
+; Place border above its owner and clip it against windows above owner.
+BorderEnginePlace(frame, owner, x, y, w, h, thickness, radius, opacity, mode := "full", snap := 0) {
+    global Border_Hwnds
+    if !IsObject(frame) || !IsObject(frame.Gui) || !frame.Gui.Hwnd
+        return
+    hw := frame.Gui.Hwnd
+    if !owner || !WinExist(owner) || !DllCall("User32\IsWindow", "Ptr", hw)
+        return
+    t := Max(1, Round(thickness))
+    rad := Max(0, Round(radius))
+    x := Round(x), y := Round(y)
+    if (mode = "top") {
+        w := Round(Max(t, w)), h := t
+    } else {
+        w := Round(Max(t * 2 + 1, w)), h := Round(Max(t * 2 + 1, h))
+    }
+    if !IsObject(snap)
+        snap := BorderZSnapshot()
+    clips := BorderZClips(snap, owner, x, y, w, h)
+
+    sig := w "," h "," t "," rad "," mode
+    for c in clips
+        sig .= "|" c.x "," c.y "," c.w "," c.h
+    if (sig != frame.EngineSig) {
+        frame.EngineSig := sig
+        if (mode = "top" && clips.Length = 0) {
+            try DllCall("User32\SetWindowRgn", "Ptr", hw, "Ptr", 0, "Int", 1)
+        } else {
+            inner := 0
+            if (mode = "full" && rad > 0) {
+                d := rad * 2
+                outer := DllCall("Gdi32\CreateRoundRectRgn", "Int", 0, "Int", 0
+                    , "Int", w + 1, "Int", h + 1, "Int", d, "Int", d, "Ptr")
+                id := Max(0, d - t * 2)
+                inner := DllCall("Gdi32\CreateRoundRectRgn", "Int", t, "Int", t
+                    , "Int", w - t + 1, "Int", h - t + 1, "Int", id, "Int", id, "Ptr")
+            } else if (mode = "full") {
+                outer := DllCall("Gdi32\CreateRectRgn", "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr")
+                inner := DllCall("Gdi32\CreateRectRgn", "Int", t, "Int", t
+                    , "Int", Max(t + 1, w - t), "Int", Max(t + 1, h - t), "Ptr")
+            } else {
+                outer := DllCall("Gdi32\CreateRectRgn", "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr")
+            }
+            if inner {
+                DllCall("Gdi32\CombineRgn", "Ptr", outer, "Ptr", outer, "Ptr", inner, "Int", 4)
+                DllCall("Gdi32\DeleteObject", "Ptr", inner)
+            }
+            for c in clips {
+                r := DllCall("Gdi32\CreateRectRgn", "Int", c.x, "Int", c.y
+                    , "Int", c.x + c.w, "Int", c.y + c.h, "Ptr")
+                DllCall("Gdi32\CombineRgn", "Ptr", outer, "Ptr", outer, "Ptr", r, "Int", 4)
+                DllCall("Gdi32\DeleteObject", "Ptr", r)
+            }
+            DllCall("User32\SetWindowRgn", "Ptr", hw, "Ptr", outer, "Int", 1)
+        }
+    }
+    try frame._GradBg(w, h)
+
+    exO := 0, exB := 0
+    try exO := WinGetExStyle(owner)
+    try exB := WinGetExStyle(hw)
+    ownerTop := (exO & 0x8) ? true : false
+    if (((exB & 0x8) ? true : false) != ownerTop)
+        try WinSetAlwaysOnTop(ownerTop, hw)
+
+    above := DllCall("GetWindow", "Ptr", owner, "UInt", 3, "Ptr")
+    zOk := false
+    p := above
+    while p {
+        if (p = hw) {
+            zOk := true
+            break
+        }
+        if !Border_Hwnds.Has(p)
+            break
+        p := DllCall("GetWindow", "Ptr", p, "UInt", 3, "Ptr")
+    }
+
+    vis := DllCall("User32\IsWindowVisible", "Ptr", hw)
+    geomSame := (x = frame.LastPX && y = frame.LastPY && w = frame.LastPW && h = frame.LastPH)
+    if (geomSame && zOk) {
+        if !vis
+            try DllCall("ShowWindow", "Ptr", hw, "Int", 8)
+        return
+    }
+    frame.LastPX := x, frame.LastPY := y, frame.LastPW := w, frame.LastPH := h
+    if zOk {
+        DllCall("SetWindowPos", "Ptr", hw, "Ptr", 0
+            , "Int", x, "Int", y, "Int", w, "Int", h
+            , "UInt", 0x0004 | 0x0010, "Ptr")   ; SWP_NOZORDER | SWP_NOACTIVATE
+    } else {
+        after := 0
+        if ownerTop {
+            after := above ? above : -1
+        } else {
+            pTop := false
+            if above {
+                try pTop := (WinGetExStyle(above) & 0x8) ? true : false
+            }
+            after := (above && !pTop) ? above : 0
+        }
+        DllCall("SetWindowPos", "Ptr", hw, "Ptr", after
+            , "Int", x, "Int", y, "Int", w, "Int", h
+            , "UInt", 0x0010, "Ptr")             ; SWP_NOACTIVATE
+    }
+    if !vis
+        try DllCall("ShowWindow", "Ptr", hw, "Int", 8)
+}
+
 ; ---- Drag border (single rounded frame) / 拖拽边框 ----
 class DragBorder {
     static Frame := ""
+    static Owner := 0
     static LastX := -9999, LastY := -9999, LastW := -1, LastH := -1
 
-    static Show() {
+    static Show(owner := 0) {
         if (Border_Enable != "on")
             return
         this.Destroy()
+        this.Owner := owner
         this.Frame := BorderFrame(Border_FocusColor, Border_Opacity)
         pc := ParseColor(Border_FocusColor)
         if (pc.isGrad) {
@@ -3647,9 +4712,11 @@ class DragBorder {
         this.LastX := -9999, this.LastY := -9999, this.LastW := -1, this.LastH := -1
     }
 
-    static Update(hwnd) {
+    static Update(hwnd := 0) {
         if !IsObject(this.Frame)
             return
+        if !hwnd
+            hwnd := this.Owner
         if !hwnd || !WinExist(hwnd)
             return
         if !GetWindowVisualRect(hwnd, &x, &y, &w, &h)
@@ -3658,10 +4725,10 @@ class DragBorder {
         ot := Border_OffsetTop
         x -= o, y -= (o + ot), w += 2*o, h += 2*o + ot
         rad := (Border_Rounded = "on") ? Border_Radius : 0
-        if (x = this.LastX && y = this.LastY && w = this.LastW && h = this.LastH)
-            return
         this.LastX := x, this.LastY := y, this.LastW := w, this.LastH := h
-        this.Frame.Place(x, y, w, h, Border_Thickness, rad, Border_Opacity, Border_Mode, -1)
+        snap := BorderZSnapshot()
+        BorderEnginePlace(this.Frame, hwnd, x, y, w, h, Border_Thickness, rad
+            , Border_Opacity, Border_Mode, snap)
     }
 
     static Destroy() {
@@ -3673,6 +4740,7 @@ class DragBorder {
             this.Frame.Destroy()
         }
         this.Frame := ""
+        this.Owner := 0
     }
 }
 
@@ -3711,6 +4779,7 @@ class PinBorder {
 
     static Tick() {
         t := Max(3, Border_Pin_Thickness)
+        snap := BorderZSnapshot()
         for hwnd, frame in this.Map.Clone() {
             if !WinExist(hwnd) {
                 this.Remove(hwnd)
@@ -3730,8 +4799,8 @@ class PinBorder {
             ot := Border_Pin_OffsetTop
             x -= o, y -= (o + ot), w += 2*o, h += 2*o + ot
             rad := (Border_Pin_Rounded = "on") ? Border_Pin_Radius : 0
-            frame.Place(x, y, w, h, t, rad, Border_Pin_Transparent, Border_Pin_Mode, -1)
-            try WinSetAlwaysOnTop(true, frame.Gui.Hwnd)
+            BorderEnginePlace(frame, hwnd, x, y, w, h, t, rad
+                , Border_Pin_Transparent, Border_Pin_Mode, snap)
         }
     }
 }
@@ -3749,8 +4818,6 @@ _GetHwndUnderMouse() {
 }
 
 ; ---- Single target for window actions / 窗口操作统一目标 ----
-; WTM owns focus while it is active, so every window action there must use
-; WTM.FocusHwnd. Outside WTM the window under the mouse is the target.
 _GetTargetHwnd() {
     if WTM.Active {
         h := WTM.FocusHwnd
@@ -4020,10 +5087,15 @@ SwitchDesktop(target, *) {
         }
 
         wasWTMActive := WTM.Active
+        targetWTM := WTM.IsDesktopOn(target)
         if wasWTMActive {
             WTM.PrepareDesktopSwitch()
             WTM.SaveOrderForDesktop(CurrentDesktop)
-            WTM.DestroyAllBorders()
+            if targetWTM {
+                WTM.DestroyAllBorders()
+            } else {
+                WTM._StopMode(true, false, false)
+            }
         }
         if AllBorders.Active
             AllBorders.DestroyAll()
@@ -4047,7 +5119,7 @@ SwitchDesktop(target, *) {
             ShowWin(hwnd)
 
         CurrentDesktop := target
-        if WTM_ScrollDesktops.Has(target)
+        if (targetWTM && WTM.IsScrollOn(target))
             WTM._GatherDesktop(target)
         UpdateStatusBar()
         A_IconTip := "AHK WM - Desktop " . CurrentDesktop
@@ -4056,8 +5128,18 @@ SwitchDesktop(target, *) {
         if (DesktopFocus.Has(target) && DesktopFocus[target] && WinExist(DesktopFocus[target]))
             FocusWindowSafely(DesktopFocus[target])
 
-        if wasWTMActive
-            WTM.OnDesktopSwitched(target)
+        if (Ext_DeferredTile.Has(target)) {
+            dm := Ext_DeferredTile[target]
+            Ext_DeferredTile.Delete(target)
+            if !targetWTM && !WTM.Active
+                _ExtTileMonitor(dm)
+        }
+        if targetWTM {
+            if wasWTMActive
+                WTM.OnDesktopSwitched(target)
+            else
+                WTM.OnDesktopSwitched(target, true)
+        }
         if AllBorders.Active
             AllBorders.Rebuild()
         for hwnd, frame in PinBorder.Map.Clone() {
@@ -6524,7 +7606,7 @@ DragMoveHandler(*) {
     vLines := [], hLines := []
     try GatherSnapLines(hwnd, &vLines, &hLines)
 
-    DragBorder.Show()
+    DragBorder.Show(hwnd)
     lastCX := "", lastCY := ""
     while GetKeyState("LButton", "P") {
         MouseGetPos(&curX, &curY)
@@ -6578,7 +7660,7 @@ DragResizeHandler(*) {
     vLines := [], hLines := []
     try GatherSnapLines(hwnd, &vLines, &hLines)
 
-    DragBorder.Show()
+    DragBorder.Show(hwnd)
     lastCX := "", lastCY := ""
     while GetKeyState("RButton", "P") {
         MouseGetPos(&curX, &curY)
@@ -6766,7 +7848,7 @@ CopyLayoutRules(*) {
 ; ==============================================================================
 
 ; ---- Shared border drawing helpers (WTM / AllBorders) / 共享边框绘制辅助 ----
-_BorderPlaceFrame(borderMap, hwnd) {
+_BorderPlaceFrame(borderMap, hwnd, snap := 0) {
     if !borderMap.Has(hwnd)
         return
     try {
@@ -6782,7 +7864,8 @@ _BorderPlaceFrame(borderMap, hwnd) {
     rad := (Border_Rounded = "on") ? Border_Radius : 0
     bf := borderMap[hwnd]
     bf.BindOwner(hwnd)
-    bf.Place(x, y, w, h, Max(2, Border_Thickness), rad, Border_Opacity, Border_Mode, 0)
+    BorderEnginePlace(bf, hwnd, x, y, w, h, Max(2, Border_Thickness), rad
+        , Border_Opacity, Border_Mode, snap)
 }
 
 ; ---- Dynamic tiling mode / 动态平铺 ----
@@ -6819,6 +7902,11 @@ class WTM {
     static AnimStarted := false
     static TickFn     := ObjBindMethod(WTM, "Tick")
     static AnimTickFn := ObjBindMethod(WTM, "AnimTick")
+    static GlobalOn      := false
+    static DesktopOn     := Map()
+    static DesktopScroll := Map()
+    static DesktopExcluded := Map()
+    static DesktopFocusWTM := Map()
     static ScrollOn      := false
     static ScrollChain   := []
     static ScrollSlideDir := ""
@@ -6839,15 +7927,82 @@ class WTM {
     static FullHidden    := Map()
     static FullState     := Map()
 
+    static IsDesktopOn(d) {
+        return this.DesktopOn.Has(d) ? this.DesktopOn[d] : false
+    }
+
+    static IsScrollOn(d) {
+        return this.DesktopScroll.Has(d) ? this.DesktopScroll[d] : false
+    }
+
+    ; Global WTM toggle: all desktops on/off, clears per-desktop overrides
     static Toggle() {
-        if this.Active
+        global DesktopCount
+        if this.GlobalOn {
+            this.GlobalOn := false
+            this.DesktopOn := Map()
+            this.DesktopScroll := Map()
+            this.DesktopOrders := Map()
+            this.ScrollDesktop := Map()
+            this.DesktopExcluded := Map()
+            this.DesktopFocusWTM := Map()
+            if this.Active
+                this.Deactivate()
+            else
+                ShowOSD("WTM Mode: OFF")
+        } else {
+            this.GlobalOn := true
+            loop DesktopCount {
+                this.DesktopOn[A_Index] := true
+                this.DesktopScroll[A_Index] := false
+            }
+            if !this.Active
+                this.Activate()
+            else if this.ScrollOn
+                this._ExitScrollToNormal()
+            ShowOSD("WTM Mode: ON")
+        }
+    }
+
+    ; Per-desktop WTM toggle / 当前桌面 WTM 开关
+    static ToggleCurrent() {
+        global CurrentDesktop
+        d := CurrentDesktop
+        if (this.Active && this.IsDesktopOn(d)) {
+            this.DesktopOn[d] := false
+            this.DesktopScroll[d] := false
             this.Deactivate()
-        else
+        } else {
+            this.DesktopOn[d] := true
+            if !this.IsScrollOn(d)
+                this.DesktopScroll[d] := false
+            if !this.Active
+                this.Activate()
+        }
+    }
+
+    ; Scroll toggle / 卷轴开关：开启即进入 WTM+卷轴，关闭同时退出 WTM
+    static ToggleScroll() {
+        global CurrentDesktop
+        d := CurrentDesktop
+        if (this.Active && this.ScrollOn && this.IsScrollOn(d)) {
+            this.DesktopScroll[d] := false
+            this.DesktopOn[d] := false
+            this.Deactivate()
+            return
+        }
+        this.DesktopOn[d] := true
+        this.DesktopScroll[d] := true
+        if !this.Active {
             this.Activate()
+            return
+        }
+        if !this.ScrollOn
+            this._EnterScroll()
     }
 
     static Activate() {
-        global WTM_ResizeRules, WTM_LayoutOverride, CurrentDesktop
+        global WTM_ResizeRules, WTM_LayoutOverride, CurrentDesktop, WTM_ScrollChainDefault
         WTM_LayoutOverride := true
         WTM_ResizeRules    := Map()
         InvalidateSlotTables()
@@ -6870,14 +8025,15 @@ class WTM {
         try this.FocusHwnd := WinGetID("A")
         this.RebuildOrder()
         this.SeedOrderByPosition()
-        this.ScrollOn      := WTM_ScrollDesktops.Has(CurrentDesktop)
-        this.ScrollChain   := this.ScrollOn ? this._ResolveChain(WTM_ScrollDesktops[CurrentDesktop]) : []
+        this.ScrollOn      := this.IsScrollOn(CurrentDesktop)
+        this.ScrollChain   := this.ScrollOn ? this._ResolveChain(WTM_ScrollChainDefault) : []
         this._ChainSig     := this._ChainSignature()
-        this.ScrollDesktop := Map()
+        if this.DesktopExcluded.Has(CurrentDesktop)
+            this.DesktopExcluded.Delete(CurrentDesktop)
+        if this.DesktopFocusWTM.Has(CurrentDesktop)
+            this.DesktopFocusWTM.Delete(CurrentDesktop)
         this.Overview      := false
         this.OverviewRects := Map()
-        ; A previous session may have left cards hidden; show them before the
-        ; new card model decides again.
         this._ScrollUnhideAll()
         this._ScrollClear()
         if this.ScrollOn
@@ -6923,7 +8079,17 @@ class WTM {
     }
 
     static Deactivate() {
-        global WTM_ResizeRules, WTM_LayoutOverride
+        this._StopMode(false, true, true)
+    }
+
+    ; keepState=true: keep saved per-desktop order/scroll for switching back
+    static _StopMode(keepState := false, showOSD := true, rebuildAll := true) {
+        global WTM_ResizeRules, WTM_LayoutOverride, CurrentDesktop
+        if !this.Active {
+            if showOSD
+                ShowOSD("WTM Mode: OFF")
+            return
+        }
         this.Active := false
         SetTimer(this.TickFn, 0)
         try {
@@ -6941,13 +8107,22 @@ class WTM {
             this._OverviewClearFrames()
             this.ManualFull    := 0
             this.FullHidden    := Map()
-            this.FullState     := Map()
+            if !keepState && this.FullState.Has(CurrentDesktop)
+                this.FullState.Delete(CurrentDesktop)
             this.DestroyAllBorders()
             this._ForceSweepBorders()
             this._LastWins := ""
             this._Placed := Map()
-            this.DesktopOrders := Map()
-            this.ScrollDesktop := Map()
+            if !keepState {
+                if this.DesktopOrders.Has(CurrentDesktop)
+                    this.DesktopOrders.Delete(CurrentDesktop)
+                if this.ScrollDesktop.Has(CurrentDesktop)
+                    this.ScrollDesktop.Delete(CurrentDesktop)
+                if this.DesktopExcluded.Has(CurrentDesktop)
+                    this.DesktopExcluded.Delete(CurrentDesktop)
+                if this.DesktopFocusWTM.Has(CurrentDesktop)
+                    this.DesktopFocusWTM.Delete(CurrentDesktop)
+            }
             this.ScrollOn := false
             this.ScrollChain := []
             this._ChainSig := ""
@@ -6955,9 +8130,43 @@ class WTM {
             WTM_LayoutOverride := false
             WTM_ResizeRules    := Map()
             InvalidateSlotTables()
-            AllBorders.Rebuild()
-            ShowOSD("WTM Mode: OFF")
+            if rebuildAll && AllBorders.Active
+                AllBorders.Rebuild()
+            if showOSD
+                ShowOSD("WTM Mode: OFF")
         }
+    }
+
+    ; Switch normal WTM <-> scroll on the current desktop
+    static _EnterScroll() {
+        global WTM_ScrollChainDefault
+        if !this.Active
+            return
+        this._StopAnim()
+        this._ScrollUnhideAll()
+        this.ScrollHidden := Map()
+        this._ScrollClear()
+        this.ScrollOn := true
+        this.ScrollChain := this._ResolveChain(WTM_ScrollChainDefault)
+        this._ChainSig := this._ChainSignature()
+        this._ScrollInit()
+        this._Placed := Map()
+        this.AutoTile()
+        this.RefreshBorder()
+        ShowOSD("Scroll Mode: ON")
+    }
+
+    static _ExitScrollToNormal() {
+        this._StopAnim()
+        this._ScrollUnhideAll()
+        this.ScrollHidden := Map()
+        this._ScrollClear()
+        this.ScrollOn := false
+        this.ScrollChain := []
+        this._ChainSig := ""
+        this._Placed := Map()
+        this.AutoTile()
+        this.RefreshBorder()
     }
 
     ; ---- Prepare desktop switch / 切换前清理 ----
@@ -6977,11 +8186,32 @@ class WTM {
         this.DesktopOrders[d] := this.TileOrder.Clone()
         if this.ScrollOn
             this.ScrollDesktop[d] := {pages: this._ScrollCopyPages(), view: this.ScrollView}
+        this.DesktopExcluded[d] := this.Excluded.Clone()
+        this.DesktopFocusWTM[d] := this.FocusHwnd
     }
 
-    static OnDesktopSwitched(target := 0) {
-        if !this.Active
+    static OnDesktopSwitched(target := 0, fromInactive := false) {
+        global WTM_ResizeRules, WTM_LayoutOverride, WTM_ScrollChainDefault
+        if (!this.Active && !fromInactive)
             return
+        if fromInactive {
+            WTM_LayoutOverride := true
+            WTM_ResizeRules    := Map()
+            InvalidateSlotTables()
+            this.Active       := true
+            this.TileOrder    := []
+            this.DestroyAllBorders()
+            this.BorderMap    := Map()
+            this.BorderState  := Map()
+            this._Placed      := Map()
+            this._LastWins    := ""
+            this._FsMon       := Map()
+            this.SoloMon      := Map()
+            this.SoloAuto     := Map()
+            this.SoloHidden   := Map()
+            this._LastArea    := this._AreaSig()
+            this._LastBSig    := "", this._LastBFocus := 0
+        }
         this._StopAnim()
         this._ExitSolo()
         this.ManualFull := 0
@@ -6990,12 +8220,11 @@ class WTM {
         this.Overview      := false
         this.OverviewRects := Map()
         this._OverviewClearFrames()
-        ; Desktop switching already hid the previous desktop's windows; do not
-        ; show them again here. Just forget which cards were parked.
         this.ScrollHidden := Map()
         this._ScrollClear()
-        this.ScrollOn := (target && WTM_ScrollDesktops.Has(target))
-        this.ScrollChain := this.ScrollOn ? this._ResolveChain(WTM_ScrollDesktops[target]) : []
+        this.Excluded := this.DesktopExcluded.Has(target) ? this.DesktopExcluded[target].Clone() : Map()
+        this.ScrollOn := (target && this.IsScrollOn(target))
+        this.ScrollChain := this.ScrollOn ? this._ResolveChain(WTM_ScrollChainDefault) : []
         this._ChainSig := this._ChainSignature()
         if (target && this.DesktopOrders.Has(target))
             this.TileOrder := this.DesktopOrders[target].Clone()
@@ -7008,8 +8237,16 @@ class WTM {
             else
                 this._ScrollInit()
         }
+        this.FocusHwnd := 0
+        if (target && this.DesktopFocusWTM.Has(target) && WinExist(this.DesktopFocusWTM[target]))
+            this.FocusHwnd := this.DesktopFocusWTM[target]
+        else {
+            try this.FocusHwnd := WinGetID("A")
+        }
         this.AutoTile()
         this.RefreshBorder()
+        SetTimer(this.TickFn, Border_RefreshMs)
+        AllBorders.Suspend()
         if (target && this.FullState.Has(target)) {
             st := this.FullState[target]
             if WinExist(st.hwnd) {
@@ -7022,6 +8259,21 @@ class WTM {
             } else {
                 this._ExitFullDesktop(target)
             }
+        }
+    }
+
+    static RestoreFromReload(allowFocus := true) {
+        global CurrentDesktop, WTM_AnimMs
+        if !this.IsDesktopOn(CurrentDesktop)
+            return
+        savedAnim := WTM_AnimMs
+        WTM_AnimMs := 0
+        try {
+            this.OnDesktopSwitched(CurrentDesktop, true)
+            if (allowFocus && this.FocusHwnd && WinExist(this.FocusHwnd))
+                FocusWindowSafely(this.FocusHwnd)
+        } finally {
+            WTM_AnimMs := savedAnim
         }
     }
 
@@ -7054,14 +8306,10 @@ class WTM {
             if WinExist(hwnd)
                 alive[hwnd] := true
         }
-        ; Floating windows are topmost (usually filtered by IsTilableWindow)
-        ; but must stay in the order so directional focus can reach them.
         for hwnd, _ in this.Excluded {
             if WinExist(hwnd)
                 alive[hwnd] := true
         }
-        ; Hidden scroll cards are not returned by GetVisibleWindow (WS_VISIBLE
-        ; is cleared), so keep them here or the card would lose its windows.
         for k, group in this.ScrollPages {
             if !(group is Array)
                 continue
@@ -7072,8 +8320,6 @@ class WTM {
                     continue
                 if (this.FullHidden.Has(hwnd) || this.SoloHidden.Has(hwnd))
                     continue
-                ; An app that hides its own window without destroying it
-                ; (Steam closing to tray) must not leave a blank tile.
                 vis := DllCall("User32\IsWindowVisible", "Ptr", hwnd)
                 if (!vis && !this.ScrollHidden.Has(hwnd))
                     continue
@@ -7360,14 +8606,11 @@ class WTM {
         return s
     }
 
-    ; Re-resolve the chain after a monitor hot-plug. Cards do not move; only
-    ; the number of viewport slots changes.
     static _SyncScrollChain() {
-        global CurrentDesktop, WTM_ScrollDesktops
+        global WTM_ScrollChainDefault
         if !this.ScrollOn
             return
-        cfg := WTM_ScrollDesktops.Has(CurrentDesktop) ? WTM_ScrollDesktops[CurrentDesktop] : 0
-        chain := this._ResolveChain(cfg)
+        chain := this._ResolveChain(WTM_ScrollChainDefault)
         sig := ""
         for m in chain
             sig .= m ","
@@ -7433,7 +8676,6 @@ class WTM {
         this.ScrollView := Max(1, Min(Integer(this.ScrollView), Max(1, this.ScrollPages.Length)))
     }
 
-    ; Insert an empty card; keep the visible cards where they are.
     static _ScrollInsertCard(at) {
         at := Max(1, Min(Integer(at), this.ScrollPages.Length + 1))
         this.ScrollPages.InsertAt(at, [])
@@ -7454,9 +8696,6 @@ class WTM {
         return true
     }
 
-    ; Only off-screen empty cards are pruned. A visible empty card is the
-    ; empty monitor itself and must stay in the chain, otherwise the next
-    ; card's windows jump onto that monitor.
     static _ScrollPruneEmptyPages() {
         p := 1
         while (p <= this.ScrollPages.Length) {
@@ -7585,11 +8824,9 @@ class WTM {
     }
 
     static _ScrollSync() {
-        ; Forget handles that were closed while their card was hidden.
         for h, _ in this.ScrollHidden.Clone()
             if !WinExist(h)
                 this.ScrollHidden.Delete(h)
-        ; Drop dead / duplicate / no-longer-managed windows from cards.
         for k, group in this.ScrollPages {
             if !(group is Array) {
                 this.ScrollPages[k] := []
@@ -7599,8 +8836,6 @@ class WTM {
             for h in group {
                 if !WinExist(h)
                     continue
-                ; Invisible windows that we did not hide ourselves are app
-                ; ghosts (Steam to tray); drop them from the card.
                 vis := DllCall("User32\IsWindowVisible", "Ptr", h)
                 if (!vis && !this.ScrollHidden.Has(h)
                         && !this.FullHidden.Has(h) && !this.SoloHidden.Has(h))
@@ -7619,7 +8854,6 @@ class WTM {
         for k, group in this.ScrollPages
             for h in group
                 seen[h] := true
-        ; New windows join the card of the slot they appeared on.
         for hwnd in this.TileOrder {
             if seen.Has(hwnd)
                 continue
@@ -7655,9 +8889,6 @@ class WTM {
         return y
     }
 
-    ; Area of slot i. Slots 1..n are real monitors; slots outside the chain are
-    ; extrapolated from the nearest real step. ruleMon is the monitor whose
-    ; rules and slot table are used for that slot.
     static _ScrollSlotArea(i, &x, &y, &w, &h, &ruleMon) {
         global WTM_Gap, WTM_ScrollAxis
         n := this.ScrollChain.Length
@@ -7670,8 +8901,6 @@ class WTM {
             GetTileArea(ruleMon, WTM_Gap, &x, &y, &w, &h)
             return
         }
-        ; Outside the chain, step by the endpoint monitor's own size. Using the
-        ; gap to the neighbouring monitor would overlap a wider endpoint.
         if (i < 1) {
             m := this.ScrollChain[1]
             GetTileArea(m, WTM_Gap, &bx, &by, &bw, &bh)
@@ -7697,8 +8926,6 @@ class WTM {
         ruleMon := m
     }
 
-    ; An off-screen card is hidden only when its area would be seen on a real
-    ; monitor. Otherwise it can stay parked in empty space.
     static _ScrollHideForArea(i, x, y, w, h) {
         if (i >= 1 && i <= this.ScrollChain.Length)
             return false
@@ -7767,7 +8994,6 @@ class WTM {
             hwnd := Integer(h)
             if !WinExist(hwnd)
                 continue
-            ; A saved scroll card is intentionally parked off-screen.
             if saved {
                 inSaved := false
                 for group in saved {
@@ -7843,8 +9069,6 @@ class WTM {
                 frames[k] := {x: ax, y: ay, w: aw, h: ah, mon: rm, slot: i}
                 if (aw <= 0 || ah <= 0)
                     continue
-                ; A native fullscreen or maximized solo window owns its monitor;
-                ; leave its card alone (the old _RePlace did the same check).
                 if (i >= 1 && i <= this.ScrollChain.Length) {
                     mm := this.ScrollChain[i]
                     if (this._FsMon.Has(mm) && this._FsMon[mm])
@@ -7857,8 +9081,6 @@ class WTM {
                         }
                     }
                 }
-                ; Fullscreen / solo hidden windows stay in the card but do not
-                ; take a slot, so the visible window can fill the monitor.
                 vis := []
                 for h in group {
                     if !WinExist(h)
@@ -7899,8 +9121,6 @@ class WTM {
         if (!this.ScrollOn || this.ScrollChain.Length = 0)
             return
         data := this._ScrollCompute()
-        ; Show cards that are visible again; hide cards that would be seen on
-        ; another monitor.
         for k, hide in data.hidden {
             for h in this._CardGroup(k) {
                 if !WinExist(h)
@@ -8026,7 +9246,6 @@ class WTM {
         return 0
     }
 
-    ; Map arrow directions onto the chain axis.
     static _ScrollMapDir(dir) {
         global WTM_ScrollAxis
         if (WTM_ScrollAxis = "vertical") {
@@ -8039,8 +9258,6 @@ class WTM {
         return (dir = "L" || dir = "R") ? dir : ""
     }
 
-    ; Pick the window at the edge a card enters by. For an entering card the
-    ; user faces its left edge when scrolling right, its right edge when left.
     static _ScrollEdgeWindow(m, group, dir, refY) {
         global WTM_ScrollAxis
         vert := (WTM_ScrollAxis = "vertical")
@@ -8077,8 +9294,6 @@ class WTM {
         return best
     }
 
-    ; Move focus across a card boundary, scrolling the chain only when the
-    ; next card is not visible yet.
     static _ScrollFocusAcross(cur, dir) {
         dir := this._ScrollMapDir(dir)
         if (dir = "")
@@ -8172,8 +9387,6 @@ class WTM {
         this._ScrollFlatten()
     }
 
-    ; Push a window to the neighbouring card. At the end of the chain a new
-    ; card is created and the view scrolls to it, so the window stays visible.
     static _ScrollMovePage(hwnd, dir) {
         dir := this._ScrollMapDir(dir)
         if (dir = "")
@@ -8237,7 +9450,6 @@ class WTM {
         dm := GetMonitorIndexAtPoint(mx, my)
         if (dm < 1)
             dm := 1
-        ; Drop outside the chain: leave the strip and join normal tiling.
         if (!this.ScrollOn || !this._ScrollIsChainMon(dm)) {
             this._ScrollDetach(hwnd)
             this._ScrollShowWin(hwnd)
@@ -8276,7 +9488,6 @@ class WTM {
         for r in rects {
             if !WinExist(r.hwnd)
                 continue
-            ; Align the visible frame, not the invisible resize border.
             rx := r.x, ry := r.y, rw := r.w, rh := r.h
             FitWindowRect(r.hwnd, &rx, &ry, &rw, &rh)
             r.x := rx, r.y := ry, r.w := rw, r.h := rh
@@ -8324,8 +9535,6 @@ class WTM {
                 return 0
             m := this.ScrollChain[slot]
         } else {
-            ; A card that just left the chain sits outside slot 1 or slot n;
-            ; animate it from the edge of the monitor it left by.
             if (dir = "R" && slot < 1)
                 m := this.ScrollChain[1]
             else if (dir = "L" && slot > n)
@@ -8512,9 +9721,6 @@ class WTM {
             if WinExist(hwnd)
                 seen[hwnd] := true
         }
-        ; Hidden cards are invisible to GetVisibleWindow; keep them in the
-        ; signature so closing one still triggers a re-layout, and hiding or
-        ; showing a card does not look like a membership change.
         for k, group in this.ScrollPages {
             if !(group is Array)
                 continue
@@ -8603,7 +9809,7 @@ class WTM {
     static _OrphanSeen := Map()
     static SweepOrphanBorders() {
         keep := Map()
-        for _, m in [this.BorderMap, AllBorders.Frames, PinBorder.Map] {
+        for _, m in [this.BorderMap, AllBorders.Frames, PinBorder.Map, ExtBorderFrames] {
             for _, bf in m {
                 try {
                     if (IsObject(bf) && IsObject(bf.Gui) && bf.Gui.Hwnd)
@@ -8639,7 +9845,10 @@ class WTM {
                 continue
             if WTM_Debug
                 WMLog("WTM border sweep - " h " (孤儿边框回收)")
-            try DllCall("User32\DestroyWindow", "Ptr", h)
+            try {
+                Border_Hwnds.Delete(h)
+                DllCall("User32\DestroyWindow", "Ptr", h)
+            }
         }
         this._OrphanSeen := seen
     }
@@ -8757,7 +9966,6 @@ class WTM {
             }
             return
         }
-        ; A floating window has no slot; use plain geometry for focus.
         if this.Excluded.Has(cur) {
             target := this._PickNeighbor(cur, dir, 0)
             if target {
@@ -8861,7 +10069,6 @@ class WTM {
                 this._OverviewSwap(cur, target)
             return
         }
-        ; Floating windows do not swap; Alt+Shift just nudges them.
         if this.Excluded.Has(cur) {
             step := Max(10, WTM_ResizeStep)
             try WinGetPos(&x, &y, &w, &h, cur)
@@ -9259,7 +10466,6 @@ class WTM {
             SetTimer(() => this._FocusAfterClose(), -120)
     }
 
-    ; Pick another visible window after the focused one was closed.
     static _FocusAfterClose() {
         if (!this.Active || this.Overview)
             return
@@ -9277,8 +10483,6 @@ class WTM {
     static TogglePinExclude() {
         if this.Overview
             return
-        ; Floating windows stay in TileOrder so directional focus can reach
-        ; them; Alt+T itself always acts on the WTM focus.
         hwnd := this.FocusHwnd
         if (!hwnd || !WinExist(hwnd))
             hwnd := _GetHwndUnderMouse()
@@ -9289,10 +10493,8 @@ class WTM {
         if this.Excluded.Has(hwnd) {
             this.Excluded.Delete(hwnd)
             try WinSetAlwaysOnTop(0, hwnd)
-            PinBorder.Remove(hwnd)
             ShowOSD("WTM Include")
         } else {
-            ; Leave the scroll card first; an empty card collapses.
             if (this.ScrollOn && this.ScrollPageOf.Has(hwnd)) {
                 this._ScrollDetach(hwnd)
                 this._ScrollPruneEmptyPages()
@@ -9301,9 +10503,7 @@ class WTM {
             }
             this.Excluded[hwnd] := true
             try WinSetAlwaysOnTop(1, hwnd)
-            PinBorder.Add(hwnd)
-            this.RemoveBorder(hwnd)
-            ShowOSD("WTM Float (top + bar)")
+            ShowOSD("WTM Float (top)")
         }
         this.RebuildOrder()
         this.AutoTile()
@@ -9390,11 +10590,7 @@ class WTM {
         if WTM_Debug
             WMLog("WTM border - " hwnd " (" (WinExist(hwnd) ? "窗口还在" : "窗口已销毁") ")")
         bf := this.BorderMap[hwnd]
-        try {
-            if IsObject(bf.Gui) && bf.Gui.Hwnd
-                DllCall("User32\DestroyWindow", "Ptr", bf.Gui.Hwnd)
-        }
-        bf.Gui := ""
+        try bf.Destroy()
         this.BorderMap.Delete(hwnd)
         if this.BorderState.Has(hwnd)
             this.BorderState.Delete(hwnd)
@@ -9412,8 +10608,12 @@ class WTM {
         this.BorderMap   := Map()
         this.BorderState := Map()
         for _, h in hwnds {
-            if DllCall("User32\IsWindow", "Ptr", h)
-                try DllCall("User32\DestroyWindow", "Ptr", h)
+            if DllCall("User32\IsWindow", "Ptr", h) {
+                try {
+                    Border_Hwnds.Delete(h)
+                    DllCall("User32\DestroyWindow", "Ptr", h)
+                }
+            }
         }
     }
 
@@ -9430,6 +10630,11 @@ class WTM {
                 if (IsObject(bf) && IsObject(bf.Gui) && bf.Gui.Hwnd)
                     keep[bf.Gui.Hwnd] := true
         }
+        try {
+            for _, rec in ExtBorderFrames
+                if (IsObject(rec) && IsObject(rec.frame) && IsObject(rec.frame.Gui) && rec.frame.Gui.Hwnd)
+                    keep[rec.frame.Gui.Hwnd] := true
+        }
         me := DllCall("GetCurrentProcessId")
         for h in WinGetList("AHKWM_BORDER ahk_class AutoHotkeyGUI") {
             if keep.Has(h)
@@ -9440,7 +10645,10 @@ class WTM {
             } catch {
                 continue
             }
-            try DllCall("User32\DestroyWindow", "Ptr", h)
+            try {
+                Border_Hwnds.Delete(h)
+                DllCall("User32\DestroyWindow", "Ptr", h)
+            }
         }
     }
 
@@ -9473,6 +10681,8 @@ class WTM {
                 continue
             if (PinBorder.Map.Has(hwnd) || AlwaysVisible.Has(hwnd))
                 continue
+            if ExtBorderFrames.Has(hwnd)
+                continue
             if this.SoloHidden.Has(hwnd)
                 continue
             try {
@@ -9492,11 +10702,12 @@ class WTM {
             if !want.Has(hwnd)
                 this.RemoveBorder(hwnd)
         }
+        snap := BorderZSnapshot()
         for hwnd, _ in want {
             st := this._BorderState(hwnd)
             this.EnsureBorder(hwnd, st)
             this._SetBorderColor(hwnd, st)
-            _BorderPlaceFrame(this.BorderMap, hwnd)
+            _BorderPlaceFrame(this.BorderMap, hwnd, snap)
         }
         if WTM_Debug {
             sig := ""
@@ -9519,7 +10730,7 @@ class WTM {
     static _DrawBorder(hwnd, focusH) {
         if !WinExist(hwnd)
             return
-        if (PinBorder.Map.Has(hwnd) || AlwaysVisible.Has(hwnd)) {
+        if (PinBorder.Map.Has(hwnd) || AlwaysVisible.Has(hwnd) || ExtBorderFrames.Has(hwnd)) {
             this.RemoveBorder(hwnd)
             return
         }
@@ -9744,7 +10955,6 @@ class WTM {
     }
 
     ; ---- Enforce solo / 单人模式收拢 ----
-    ; Drop the float state and un-topmost every floating window.
     static _ClearFloats() {
         for hwnd, _ in this.Excluded.Clone() {
             if WinExist(hwnd)
@@ -9942,7 +11152,6 @@ class WTM {
         this.RebuildOrder()
         if !this._OrderIndex(hwnd)
             return
-        ; Dragging a floating window only repositions it.
         if this.Excluded.Has(hwnd) {
             this.FocusHwnd := hwnd
             this.RefreshBorder()
@@ -10350,8 +11559,6 @@ class WTM {
         if this.ManualFull
             this._ExitFullManual()
         this._StopAnim()
-        ; Cards parked off-screen are hidden; show them so the overview can
-        ; animate them from their real strip position.
         if this.ScrollOn
             this._ScrollUnhideAll()
         this._OverviewClearFrames()
@@ -10393,9 +11600,6 @@ class WTM {
             wx0 := Min(wx0, r.x), wy0 := Min(wy0, r.y)
             wx1 := Max(wx1, r.x + r.w), wy1 := Max(wy1, r.y + r.h)
         }
-        ; Re-entering after a window closes/opens must not re-fit the whole
-        ; canvas. Keep the existing anchor (origin + scale), or every other
-        ; preview jumps when the bounding box changes.
         if (this.Overview && this.OverviewView.HasProp("s")) {
             v := this.OverviewView
             v.cw := Max(v.cw, Round((wx1 - v.wx0) * v.s))
@@ -10507,8 +11711,6 @@ class WTM {
     ; Model rects are authoritative: some apps refuse to shrink below their
     ; minimum size, so actual positions can differ from the overview layout.
     static _ForcePlace(hwnd, x, y, w, h) {
-        ; An instant placement must cancel any animation still running for
-        ; this window, or the old tween keeps moving it across monitors.
         this._AnimDrop(hwnd)
         try {
             if (WinGetMinMax(hwnd) != 0)
@@ -10756,14 +11958,15 @@ class AllBorders {
         }
         focusH := 0
         try focusH := WinGetID("A")
+        snap := BorderZSnapshot()
         for hwnd in this._Wins
-            this._DrawBorder(hwnd, focusH)
+            this._DrawBorder(hwnd, focusH, snap)
     }
 
-    static _DrawBorder(hwnd, focusH) {
+    static _DrawBorder(hwnd, focusH, snap := 0) {
         if !WinExist(hwnd)
             return
-        if (PinBorder.Map.Has(hwnd) || AlwaysVisible.Has(hwnd)) {
+        if (PinBorder.Map.Has(hwnd) || AlwaysVisible.Has(hwnd) || ExtBorderFrames.Has(hwnd)) {
             this.Remove(hwnd)
             return
         }
@@ -10778,7 +11981,7 @@ class AllBorders {
         }
         this.Ensure(hwnd)
         this.SetColor(hwnd, hwnd = focusH ? "focus" : "unfocus")
-        _BorderPlaceFrame(this.Frames, hwnd)
+        _BorderPlaceFrame(this.Frames, hwnd, snap)
     }
 
     static DrawOne(hwnd) {
@@ -12006,6 +13209,7 @@ RestoreAndExit(*) {
     if AllBorders.Active
         AllBorders.Deactivate()
     PinBorder.RemoveAll()
+    _ExtBordersDestroyAll()
     DestroyAllBars()
 
     Loop DesktopCount {

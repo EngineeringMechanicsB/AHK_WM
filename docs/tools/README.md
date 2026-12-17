@@ -16,12 +16,18 @@
 | `ahk-error-watcher.ahk` | 监控 AHK 报错弹窗：截图 → OCR → 记录原文 → 自动关闭 | `ocr.ps1`、PowerShell 5.1 |
 | `ocr.ps1` | Windows.Media.Ocr 封装（截图或读 PNG → 文本） | PowerShell 5.1、系统 OCR 语言包 |
 | `gif.bat` | FFmpeg 两遍调色板 GIF 转换示例 | ffmpeg |
-| `AI-HANDOFF.md` | **接手先读**：脚本现状、代码地图、本轮改动、踩坑、工具、待办、多屏带改造指引 | — |
+| `AI-HANDOFF.md` | 接手参考：代码地图、踩坑、工具、部署流程（前几节写于 v2.14，注意开头 2026-12-17 更新说明） | — |
 | `AI-NOTES.md` | 更早一轮的开发注意事项（编码、ByRef、`//`、`/validate`、强制缩放、错误弹窗等） | — |
 | `01-算法说明.md` | 平铺 / 滚动 / Overview 的当前算法与多屏带目标算法 | — |
 | `02-当前问题.md` | 本轮问题清单：现象、根因、修法 | — |
 | `03-待拍板.md` | 未定决策，带推荐项 | — |
 | `user-scripts/` | 个人启动脚本与依赖（StartUP / Launcher / GuiPing / PrintScreen / OSD 通知） | 见子目录 README |
+
+相关文档 / 示例：
+
+- `docs/Examples/OSDExamples/`、`docs/Examples/BarExamples/`、`docs/Examples/WindowExamples/` — 中英双语示例（AHK 与 Python）
+- `docs/config-reference.md` / `docs/config-reference-zh.md` — 配置与外部接口参考
+- `docs/CHANGELOG.md` / `docs/CHANGELOG-zh.md` — 更新日志
 
 常用命令：
 
@@ -29,5 +35,5 @@
 bash docs/tools/validate.sh
 bash docs/tools/run_testslots.sh
 bash docs/tools/sync_version.sh --check
-bash docs/tools/release.sh 2.13.0 --commit --publish
+bash docs/tools/release.sh 2.16.0 --commit --publish
 ```

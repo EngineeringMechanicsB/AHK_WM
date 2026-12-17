@@ -1,4 +1,4 @@
-﻿# AHK_WM 配置参考（v2.15.7）
+﻿# AHK_WM 配置参考（v2.16.0）
 
 配置文件位置：`%USERPROFILE%\.config\AHK_WM\wm_config.ini`（UTF-16 LE 编码）。
 首次运行时自动生成默认配置。修改后重载脚本生效（默认热键 `Alt+R`，或托盘菜单 → *Reload Script*）。
@@ -22,6 +22,7 @@
 | `FontName` | 字符串 | `Segoe UI` | 任意已安装字体 | 界面字体。使用 Nerd Font 可显示状态栏图标（WiFi、电池等）。 |
 | `TransparencyStep` | 整数 | `10` | 1–50 | 窗口透明度热键的调节步长（%）。 |
 | `PauseOnFullscreen` | `all` \| `bar` \| `off` | `bar` | `all`、`bar`、`off` | 出现全屏窗口时挂起全部脚本热键。`all` = 任意显示器；`bar` = 仅配置了状态栏的显示器（没有状态栏的屏永不判为全屏）；`off` = 从不。旧值 `on` 会自动迁移为 `all`。 |
+| `CloseWindowTarget` | `auto` \| `cursor` \| `focused` | `auto` | `auto`、`cursor`、`focused` | 关闭窗口热键的目标。`auto`：普通模式关闭光标下窗口，WTM/卷轴关闭 WTM 聚焦窗口；但光标下的置顶、排除或未受 WTM 管理的窗口始终直接关闭它自己。`cursor`：始终关闭光标下窗口。`focused`：关闭聚焦/前台窗口。光标不在任何窗口上时不关闭任何窗口。 |
 | `ConfigVersion` | 整数 | *(自动)* | `3` | 脚本写入的迁移标记，请勿手改。 |
 
 ## [Theme] 主题颜色
@@ -143,6 +144,10 @@ Layout=[N,]元素,跨度[,颜色1,颜色2,…][,bg|tx][,on|off][,fs=N][,wrap=N];
 `BorderPin`（置顶）。均支持渐变；WTM 模式的聚焦/非聚焦窗口边框分别使用
 `BorderDrag` / `BorderUnfocus`。
 
+所有边框（置顶指示、拖拽边框、WTM 边框、全窗口边框、外部接口边框）共用同一套边框引擎：
+边框的 z-order 紧跟在所属窗口正上方（同置顶层/普通层），并被所有位于所属窗口上方的可见窗口矩形裁剪，
+不再每帧抢置顶，也不会相互叠合。
+
 ## [Tiling] 平铺
 
 | 键 | 类型 | 默认值 | 取值范围 | 说明 |
@@ -155,8 +160,7 @@ Layout=[N,]元素,跨度[,颜色1,颜色2,…][,bg|tx][,on|off][,fs=N][,wrap=N];
 | `AnimationFrameMs` | 整数 ms | `12` | 4–50 | WTM 动画帧间隔。越小越顺滑，CPU 占用越高：`6` ≈ 166 fps（170 Hz 屏）、`8` ≈ 125 fps、`16` ≈ 60 fps。超出范围会被钳制。 |
 | `WTMDebug` | on/off | `off` | `on`, `off` | 输出边框诊断日志（只在边框集合 / 焦点 / 颜色发生变化时写一行）。排查"边框不跟随 / 不消除 / 颜色不切换"时临时打开。 |
 | `ResizeStep` | 整数 px | `20` | ≥1 | **WTM** 缩放步长：按 `Ctrl+Shift+H/J/K/L` 时焦点窗口每条边移动**一半**（即整宽/整高变化 `ResizeStep` 像素）。改的是**整条边界线**——与该线重合的所有边（跨行跨列的也算）一起平移，所以整列/整行始终对齐、不会裂缝；空间从线上其它窗口身上拿，窗口最小尺寸 = `2 × ResizeStep`（下限 80px，无需配置），缩小时线上没人接手就不动。布局按像素栅格量化，日志里的规则串可原样粘回 `Rules`。缩放出来的布局**只活在 WTM 会话内**（只覆盖该屏 + 该窗口数），退出 WTM 即失效，`Alt+D` 的智能平铺始终走配置文件里的 `Rules`。 |
-| `ScrollableDesktops` | 列表 | *(空)* | `1;3:2` | 在虚拟桌面启用**链式滚动平铺**。格式 `桌面` 或 `桌面:显示器链`，分号分隔（留空 = 关闭）。只写桌面时使用 `ScrollMonitors`；它为空时所有显示器按屏幕位置接成一条链。例：`1` = 桌面 1 全部显示器滚动；`1:2` = 只有 2 号屏滚动；`1:2,3` = 2、3 号屏接成链。卡片落到哪块屏，就用那块屏的 `Rules` 重新平铺。屏外卡片按链端点屏的尺寸向外延伸，只有压到链外真实显示器时才隐藏。窗口在卡片边缘继续移动会进入相邻卡片，链尾会自动建卡并滚动。Overview 收录整条链的卡片。 |
-| `ScrollMonitors` | 列表 | *(空)* | `1,2` | 滚动显示器链的顺序，从左到右（`ScrollAxis=vertical` 时从上到下）。留空 = 所有显示器按实际位置排序。仅在 `ScrollableDesktops` 的桌面项没写冒号链时使用。指定不存在的显示器会被跳过；顺序与实际位置相反时写一条警告日志。 |
+| `ScrollMonitors` | 列表 | *(空)* | `1,2` | 滚动显示器链的顺序，从左到右（`ScrollAxis=vertical` 时从上到下）。留空 = 所有显示器按实际位置排序。卷轴模式不再由配置指定桌面，而是在运行时用每桌面热键 `ScrollToggle` 开关（已移除旧键 `ScrollableDesktops`）。指定不存在的显示器会被跳过；顺序与实际位置相反时写一条警告日志。 |
 | `ScrollAxis` | 字符串 | `horizontal` | `horizontal`、`vertical` | 链条方向。显示器上下叠放时用 `vertical`，此时 `Alt+K/J` 在链上滚动。 |
 | `Rules` | 规格 | *(见模板)* | `M,N,I,X,Y;…` | 自定义布局规则，智能平铺与 **WTM 均适用**（用户规则优先于内置算法）。`M` = 显示器（`*` = 任意），`N` = 规则适用的窗口总数，`I` = 窗口序号（1..N），`X`/`Y` = 跨度表达式（`1` = 全幅、`a/b`、`(a-c)/b`）。规则组必须完整（1..N 每个序号恰好出现一次）才会生效。滚动平铺下 `N` 指**单张卡片内的窗口数**，不是该屏总数。 |
 
@@ -320,7 +324,7 @@ OSD:文本[:持续时间毫秒][:fs=24,op=90,x=50%,y=30%,bg=FF4444,tx=FFFFFF]
 | `TogglePin` | `Ctrl+Alt+T` | 切换"所有桌面常显"。 |
 | `ToggleBar` | `Ctrl+Alt+B` | 显示/隐藏状态栏。 |
 | `SaveLayout` | `Alt+Shift+S` | 保存窗口位置快照。（`RestoreLayout` 已在 v2.12 移除。） |
-| `CloseWindow` | `Alt+Q` | 关闭窗口（鼠标下窗口；**WTM 模式下为聚焦窗口**）。 |
+| `CloseWindow` | `Alt+Q` | 关闭窗口。目标由 `[General] CloseWindowTarget` 决定（默认 `auto`：普通=光标下，WTM/卷轴=聚焦；置顶/排除/未受管窗口始终关它自己；光标不在任何窗口上则不关闭）。 |
 | `CloseWindowAlt` | `Alt+MButton` | 同 `CloseWindow`。 |
 | `ToggleMaximize` | `Alt+F` | 最大化/还原鼠标下窗口。 |
 | `ToggleTop` | `Alt+T` | 切换置顶（WTM 模式：浮动并排除聚焦窗口）。 |
@@ -336,7 +340,9 @@ OSD:文本[:持续时间毫秒][:fs=24,op=90,x=50%,y=30%,bg=FF4444,tx=FFFFFF]
 | `DragResize` | `Alt+RButton` | 拖拽缩放（带吸附）。 |
 | `PieMenuTrigger` | `~Space & RButton` | 打开功能环。 |
 | `WinSelect` | `Alt+S` | 窗口选择模式。 |
-| `WTMToggle` | `Alt+Shift+D` | 切换 WTM 平铺模式。 |
+| `WTMToggle` | `Alt+Shift+D` | 全局切换 WTM 平铺模式（所有桌面统一开/关，并清空各桌面的单独设置）。 |
+| `WTMToggleCurrent` | *(空)* | 只切换当前桌面的 WTM 模式，不影响其他桌面。默认不绑定。 |
+| `ScrollToggle` | *(空)* | 切换当前桌面的卷轴模式。开启时如当前桌面未开 WTM 会自动开启 WTM+卷轴；关闭卷轴时同时退出 WTM（卷轴优先于普通 WTM）。默认不绑定。 |
 | `ExcludeWindow` | `Alt+Shift+X` | 把聚焦窗口加入排除（`exclude.ini`）。 |
 | `DiagnoseWindow` | *(空)* | 用 OSD 显示焦点窗口的进程 / 类名 / 标题 / HWND 以及它被（未）排除的原因。默认不绑定——主要用于写排除规则时查窗口。 |
 | `WTMFocusLeft/Down/Up/Right` | `Alt+H/J/K/L` | WTM：方向聚焦。 |
@@ -364,7 +370,43 @@ OSD:文本[:持续时间毫秒][:fs=24,op=90,x=50%,y=30%,bg=FF4444,tx=FFFFFF]
 | `OSD:文本[:时长ms]:fs=N,op=N,…` | 弹出 OSD 并逐次覆盖外观（参见上方 [GUI] → OSD 逐次调用自定义）。 |
 | `BAR:N:文本` | （旧版）设置状态栏 external_N 部件内容。 |
 | `BAR:N:lo/hi:文本:键=值,…` | 位置颜色字体换行。 |
+| `WINDOW:键=值,…` | 捕获/投递新窗口到指定桌面，可选分数定位、自动平铺、置顶、窗口透明度与自定义边框。 |
+| `POS:键=值,…` | 修改已存在窗口的位置、桌面与外观（同上参数）。 |
+| `QUERY:DESKTOP[:hwnd=0x…\|pid=N]` | 查询窗口所在桌面；返回值为桌面号 1–9（0=未知）。 |
 
-随附示例脚本位于 `docs/Examples/OSDExamples/`（OSD 弹窗）和 `docs/Examples/BarExamples/`
-（状态栏部件），每种均提供英文（`En/`）和中文（`Ch/`）版本。
-每个脚本内含可直接复制的辅助函数及完整参数文档。
+### WINDOW / POS 参数
+
+`WINDOW:` 和 `POS:` 共用同一套键值语法；除 `desktop` 外全部可选。
+
+| 键 | 说明 |
+|---|---|
+| `desktop=N` | 目标桌面 1–9（`WINDOW` 省略=当前桌面）。`POS` 带 `desktop=` 时也会移动窗口。 |
+| `hwnd=0x…` | 直接指定窗口句柄；`POS:` 最常用。 |
+| `pid=N` | `WINDOW`：按新进程 PID 异步等待窗口出现（窗口出现瞬间由 WinEvent 捕获）。 |
+| `exe=name.exe` / `class=…` / `title=…` / `title_re=…` | 进一步匹配窗口；不带 `pid` 时只捕获请求之后新出现的窗口（已有窗口请用 `hwnd` 或 `pid`）。 |
+| `timeout=ms` | 等待窗口出现超时，默认 3000，最大 60000；超时写 WARN 日志并丢弃请求。 |
+| `pos=x,y,w,h` | 分数坐标，与配置 `Rules` 写法对齐：`1`=满幅、`1/2`=一半，也接受 `0.5`、`50%`。相对目标显示器工作区（扣除状态栏）。`x`/`y`/`w`/`h` 可拆开写，缺省 `0,0,1,1`。 |
+| `mon=N` | 显示器编号，或 `mon=cursor` / `mon=primary`；省略时取窗口当前所在显示器，否则主屏。 |
+| `tile=on` | 定位后对 `mon` 智能平铺。目标桌面非当前桌面时延迟到切过去再平铺；若该桌面处于 WTM/卷轴则由 WTM 布局接管。 |
+| `top=on\|off` | 窗口置顶（AlwaysOnTop）。 |
+| `wop=10..100 \| off` | 窗口不透明度百分比；`off` 取消透明度（恢复不透明）。 |
+| `border=on\|off` | 是否绘制外部自定义边框；只给 `b*` 参数也会自动开启。 |
+| `bcolor=RRGGBB[+RRGGBB…]` | 边框颜色；用 `+` 连接多个颜色表示渐变（因为 `,` 是键值分隔符）。短别名 `bc`。 |
+| `bmode=full\|top` | 整框 / 顶条（同 `[Border] Mode`）。短别名 `bm`。 |
+| `bthick=0..100` | 粗细，同 `[Border] Thickness` 的 0–100 刻度。短别名 `bt`。 |
+| `boffset=0..100` | 边框相对窗口的外扩间距，同 `Offset` 刻度。短别名 `bo`。 |
+| `boffsettop=0..100` | 顶边额外外扩，同 `OffsetTop` 刻度。短别名 `bot`。 |
+| `bopacity=0..100` | 边框不透明度（%）。短别名 `bop`。 |
+| `brounded=on\|off` | 圆角开关（同 `RoundedCorners`）。短别名 `br`。 |
+| `bradius=N` | 圆角半径 px（同 `Radius`）。短别名 `brad`。 |
+
+省略的边框参数回退到 `[Border]` / `[Theme]` 当前配置值（默认颜色 `BorderDrag`）。
+外部边框属于外部接口，由统一边框引擎跟随窗口 z-order 并被上方窗口裁剪，
+不写入 AlwaysVisible / PinBorder，也不影响 `Alt+T` 状态。
+
+`WINDOW:` 为异步接口：返回 `1` 表示已执行或已进入等待捕获队列（不阻塞等待窗口）；
+`POS:` 立即生效；`QUERY:DESKTOP` 通过 `SendMessage` 返回值直接返回桌面号。
+
+随附示例脚本位于 `docs/Examples/OSDExamples/`、`docs/Examples/BarExamples/` 和
+`docs/Examples/WindowExamples/`（窗口投递、定位、外观、查询，含 AutoHotkey 与 Python 版本），
+每种均提供英文（`En/`）和中文（`Ch/`）版本。每个脚本内含可直接复制的辅助函数及完整参数文档。

@@ -1,3 +1,10 @@
+> **2026-12-17 更新提示（v2.16.0）**：本文写于 v2.14.0，代码地图与行号已漂移。请优先阅读
+> `docs/CHANGELOG-zh.md`、`docs/config-reference-zh.md` 与 `docs/Examples/WindowExamples/`。
+> v2.16.0 主要变化：统一边框引擎（`BorderEnginePlace` / WinEvent 钩子，修复置顶边框闪烁与重叠裁剪）、
+> `[General] CloseWindowTarget`、每桌面 WTM/卷轴开关（`WTMToggleCurrent` / `ScrollToggle`，移除
+> `ScrollableDesktops`）、Reload 状态持久化扩展、外部接口 `WINDOW:` / `POS:` / `QUERY:DESKTOP`
+> （含置顶、窗口透明度、自定义边框参数）。卷轴模型为链+Card（非旧文的 Pages）；多屏带一节仍为历史建议。
+
 # AI 交接文档 — AHK_WM 现状、坑与后续
 
 > 撰写：2026-10-29。基线 `v2.14.0` + 本地未发布改动（9 项，见第 3 节）。
