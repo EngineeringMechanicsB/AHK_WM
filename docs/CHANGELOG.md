@@ -8,8 +8,27 @@
 - **Per-desktop WTM / scroll toggles** — new `WTM.GlobalOn` plus per-desktop `DesktopOn` / `DesktopScroll` state: `WTMToggle` switches globally and clears per-desktop overrides; new `WTMToggleCurrent` and `ScrollToggle` hotkeys (empty by default, user-configurable). Enabling scroll also enables WTM + scroll; disabling scroll exits WTM too (scroll takes priority over plain WTM). Removed `[Tiling] ScrollableDesktops` and its parser; `ScrollMonitors`/`ScrollAxis` stay as global chain parameters. Desktop switching enters/exits according to the target desktop's state and keeps per-desktop order, scroll cards, floats and focus.
 - **Full state across Reload** — `wm_layout.dat` now also stores always-visible pins, per-desktop WTM/scroll flags, WTM order/focus/floats, and scroll cards/view; restore enters WTM silently (no animation, no OSD), rebuilds pin borders and topmost state; if the foreground window is a newly opened window its focus is not stolen, otherwise the previous focus is restored; the state file is deleted after restore.
 - **External window interface** — new `WINDOW:` (async capture of a new window by pid/exe/class/title/title_re/hwnd and delivery to a desktop), `POS:` (move/restyle an existing window) and `QUERY:DESKTOP` (returns the window's desktop 1–9 through the LRESULT). Supports `Rules`-aligned fraction placement `pos=x,y,w,h`, `mon`, `tile=on` (deferred for background desktops), `top=on|off`, `wop=` window opacity, and a custom border mirroring the full config surface: `border`, `bcolor` (`+` joins gradient colors), `bmode`, `bthick`, `boffset`, `boffsettop`, `bopacity`, `brounded`, `bradius` (plus short aliases). External borders use the unified engine and do not touch `AlwaysVisible` / `PinBorder`.
-- **Exclusion rule improvements (local v2.15.8 work)** — process names ignore `.exe` in every non-regex form; rewrote the `exclude.ini` header docs and preset revision `ExclPresetRev=4`.
 - **Examples & docs** — added bilingual (`Ch/` and `En/`) AutoHotkey and Python examples under `docs/Examples/WindowExamples/` (simple / position / style / query) progressing from basic to full feature coverage; updated bilingual README, configuration reference, changelogs, example config and tools index.
+
+### v2.15.10 (2026-11-18)
+
+- **Fixed floats getting covered** — `BorderFrame.Place` no longer demotes a topmost border when `insertAfter=0`; `RefreshBorder` checks every floating window's `WS_EX_TOPMOST` and restores it when missing. Floats stay above after focus changes, their top bar is no longer clipped, and the border does not fight for z-order every tick.
+
+### v2.15.9 (2026-11-18)
+
+- **Pre-existing topmost windows become floats** — `Activate` scans visible topmost windows (skipping the taskbar, desktop, the script's own GUIs and existing exclusion rules), adds them to `Excluded` and removes the normal-mode pin border. Leaving WTM restores their original topmost state and pin border.
+- **Floated windows move/resize by config** — new `[Tiling] FloatMove`, `FloatCenter`, `FloatWidth`, `FloatHeight`. With `FloatMove=on`, `Alt+T` centers the window in its monitor's work area; `FloatWidth/Height > 0` set a fixed size, `0` keeps the current size.
+- **Floats respond to WTM resize hotkeys** — with focus on a float, `Ctrl+Shift+H/J/K/L` (`WTMShrinkWidth` etc.) resize it directly, minimum 80 px.
+- **Float border stays on top** — the WTM border of a floating window is itself topmost, so its top bar is no longer clipped by the window; unpinning restores the normal z-order.
+
+### v2.15.8 (2026-11-17)
+
+- **WTM float border** — floating windows (`Alt+T`) now use the normal WTM border: `Border_FocusColor` when focused, `Border_UnfocusColor` otherwise, instead of the normal-mode pin border. Normal-mode `Alt+T` keeps the custom pin border.
+- **Border-follow revert** — reverted the post-v2.15.7 z-order/cache changes and restored the original `GetWindowVisualRect` + `HWND_TOP` path, so borders follow window movement again (superseded by the v2.16.0 unified border engine).
+- **exclude.ini comments rewritten** — explains blacklist semantics, section default fields, substring/exact/wildcard/regex, process `.exe` handling, Preset/User sections, key numbering and `;` separation, whitelist via negative regex, and complete examples. `ExclPresetRev` bumped to 4; old files refresh while `[User-*]` is preserved.
+- **Process matching unified** — substring, exact, wildcard and regex all ignore `.exe`; `chrome`, `chrome.exe`, `=chrome`, `chrom*`, `re:^chrome$` behave the same.
+- **Config template comments** — `[Tiling]` documents the three `ScrollableDesktops` forms, empty `ScrollMonitors`, `ScrollAxis`, `Gap` vs `WTMGap`, and `FrameFit`; `[Border] Gap` is marked as the legacy fallback.
+- **Comment cleanup** — narrative comments in the new scroll/Overview/float code collapsed to section headers; generated config and `exclude.ini` keep their detailed user-facing documentation.
 
 ### v2.15.7 (2026-11-14)
 

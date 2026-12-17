@@ -8,8 +8,27 @@
 - **每桌面 WTM / 卷轴开关** — 新增 `WTM.GlobalOn` 与每桌面 `DesktopOn` / `DesktopScroll` 状态：`WTMToggle` 全局切换并清空桌面覆盖；新增 `WTMToggleCurrent`、`ScrollToggle` 热键（默认留空，可自定义）。开启卷轴会自动开启 WTM+卷轴，关闭卷轴同时退出 WTM（卷轴优先于普通 WTM）。删除 `[Tiling] ScrollableDesktops` 及其解析；`ScrollMonitors`/`ScrollAxis` 作为全局链参数保留。切桌面按目标桌面状态进入/退出，并保留各桌面的顺序、卷轴卡片、悬浮与焦点。
 - **Reload 完整保留状态** — `wm_layout.dat` 追加保存置顶常显、每桌面 WTM/卷轴开关、WTM 顺序/焦点/浮动窗口、卷轴卡片与视图位置；恢复时静默进入 WTM（无动画、无 OSD），重新建立置顶边框与置顶状态；若 reload 时前台是新打开的窗口则不抢焦点，否则恢复原焦点；恢复后删除状态文件。
 - **外部窗口接口扩展** — 新增 `WINDOW:`（按 pid/exe/class/title/title_re/hwnd 异步捕获新窗口并投递到指定桌面）、`POS:`（移动/改写已有窗口）与 `QUERY:DESKTOP`（查询窗口所在桌面，LRESULT 返回 1–9）。支持与 `Rules` 对齐的分数定位 `pos=x,y,w,h`、`mon`、`tile=on`（后台桌面延迟平铺）、`top=on|off`、`wop=` 窗口不透明度，以及对齐全配置项的自定义边框：`border`、`bcolor`（`+` 连接多色渐变）、`bmode`、`bthick`、`boffset`、`boffsettop`、`bopacity`、`brounded`、`bradius`（含短别名）。外部边框走统一边框引擎，不影响 `AlwaysVisible` / `PinBorder`。
-- **排除规则改进（纳入本地 v2.15.8 改动）** — 进程名在所有非正则写法中忽略 `.exe`；重写 `exclude.ini` 头部说明与预设版本 `ExclPresetRev=4`。
 - **示例与文档** — 新增 `docs/Examples/WindowExamples/` 中英双语（`Ch/`、`En/`）AutoHotkey 与 Python 示例（simple / position / style / query），并由基础到复杂展示全部接口能力；更新双语 README、配置参考、更新日志、示例配置与工具索引。
+
+### v2.15.10 (2026-11-18)
+
+- **修复悬浮窗口被遮挡** — `BorderFrame.Place` 在 `insertAfter=0` 时不再把已有 topmost 的边框降级；`RefreshBorder` 每轮检查悬浮窗口的 `WS_EX_TOPMOST`，缺失时重新设置。切换焦点后悬浮窗口保持最上层，悬浮边框顶栏不再被裁切，也不会反复抢层级闪烁。
+
+### v2.15.9 (2026-11-18)
+
+- **进入 WTM 前已置顶的窗口自动转为悬浮** — `Activate` 扫描已置顶的可见窗口（跳过任务栏、桌面、脚本自身 GUI 和已有排除规则），加入 `Excluded` 并去掉普通模式 pin 边框；退出 WTM 时恢复它们原来的置顶状态和 pin 边框。
+- **悬浮时按配置移动/调整大小** — 新增 `[Tiling] FloatMove`、`FloatCenter`、`FloatWidth`、`FloatHeight`。`FloatMove=on` 时 `Alt+T` 会把窗口居中到所属显示器工作区；`FloatWidth/Height` 大于 0 时使用固定尺寸，`0` 保持当前尺寸。
+- **悬浮窗口支持 WTM 缩放热键** — 焦点在悬浮窗口时，`Ctrl+Shift+H/J/K/L`（`WTMShrinkWidth` 等）直接调整悬浮窗口宽高，最小 80px。
+- **悬浮窗口边框置顶** — 悬浮窗口的 WTM 边框自身设为 topmost，顶栏不再被悬浮窗口裁切；取消悬浮后恢复普通层级。
+
+### v2.15.8 (2026-11-17)
+
+- **WTM 悬浮窗口边框** — 悬浮窗口（`Alt+T`）改用 WTM 普通边框：聚焦 `Border_FocusColor`、未聚焦 `Border_UnfocusColor`，不再使用普通模式的 pin 边框。普通模式 `Alt+T` 保持自定义 pin 边框。
+- **边框跟随回退** — 回退 v2.15.7 之后的 z-order/缓存改动，恢复原有 `GetWindowVisualRect` + `HWND_TOP` 路径；边框重新紧跟窗口移动（该路径在 v2.16.0 统一边框引擎中再次升级）。
+- **exclude.ini 注释重写** — 讲清黑名单语义、section 默认字段、子串/精确/通配/正则、进程名 `.exe`、Preset/User 段、编号与 `;` 分隔、白名单负向正则和完整示例。`ExclPresetRev` 提到 4，旧文件自动刷新并保留 `[User-*]`。
+- **进程名匹配统一** — 子串、精确、通配、正则都忽略 `.exe`；`chrome`、`chrome.exe`、`=chrome`、`chrom*`、`re:^chrome$` 行为一致。
+- **配置模板注释** — `[Tiling]` 补全 `ScrollableDesktops` 三种写法、`ScrollMonitors` 留空规则、`ScrollAxis`、`Gap` 与 `WTMGap`、`FrameFit` 说明；`[Border] Gap` 标明为旧回落键。
+- **注释整理** — 新增滚动/Overview/悬浮代码的叙事性注释压缩为区域标题；生成配置文件和 exclude.ini 保留详细说明。
 
 ### v2.15.7 (2026-11-14)
 
