@@ -1,118 +1,126 @@
 #Requires AutoHotkey v2.0
-#SingleInstance Off
-Persistent
+#SingleInstance Force
 ; ==============================================================================
-; Window Example 3 — Appearance: on-top / window opacity / custom border
+; Window Example 3 — Appearance: topmost / opacity / custom border / POS update
 ; ==============================================================================
 ;
 ; [What this does]
-;   Three windows on the current desktop:
+;   Three Notepad windows on the current desktop demonstrate different
+;   combinations of the appearance keys:
 ;     A: topmost + 85% window opacity + solid rounded full frame
-;     B: 3-color gradient rounded full frame + 70% opacity
-;     C: topmost + top-strip border (bmode=top)
-;   A moment later POS: restyles A and turns off B's border/top/opacity.
+;     B: normal z-order + 70% opacity + 3-color gradient rounded full frame
+;     C: topmost + top-strip border (bmode=top, only a thick top line)
+;   After 2.5 s POS: restyles them:
+;     A: 2-color gradient, thicker/rounder border, topmost off
+;     B: border off, window opacity removed
 ;
 ; [Appearance keys (shared by WINDOW: and POS:, all optional)]
-;   top=on|off                  always-on-top yes/no
-;   wop=10..100 | wop=off       window opacity (%); off removes transparency
-;   border=on|off               draw the external border (b* keys imply on)
-;   bcolor=RRGGBB[+RRGGBB...]   border color; + joins colors for a gradient
-;   bmode=full|top              full frame / top strip
-;   bthick=0..100               thickness, same 0-100 scale as [Border] Thickness
-;   boffset=0..100              outward offset, same scale as [Border] Offset
-;   boffsettop=0..100           extra top offset, same scale as [Border] OffsetTop
-;   bopacity=0..100             border opacity (%)
-;   brounded=on|off             rounded corners (RoundedCorners)
-;   bradius=N                   corner radius px (Radius)
-;   Short aliases: bc= bm= bt= bo= bot= bop= br= brad=
-;   Omitted values fall back to current [Border]/[Theme] config values
-;   (default color = BorderDrag).
+;   top=on|off                 topmost (AlwaysOnTop). on = always in front;
+;                              off = normal z-order. Does not touch
+;                              AlwaysVisible / PinBorder.
+;   wop=10..100 | wop=off      window opacity percent (100 = opaque); off =
+;                              remove transparency.
+;   border=on|off              draw the external custom border; any b* key
+;                              also turns it on automatically.
+;   bcolor=RRGGBB[+RRGGBB...]  single color, or join colors with + for a
+;                              gradient, e.g. FF5555+FFAA00+66CCFF. # prefix OK.
+;   bmode=full|top             full frame / top strip.
+;   bthick=0..100              thickness, same 0-100 scale as [Border] Thickness
+;                              (mapped to 0-20 px; e.g. 40 ≈ 8 px).
+;   boffset=0..100             outward gap from the window, same scale as
+;                              [Border] Offset (15 ≈ 3 px); larger = more margin.
+;   boffsettop=0..100          extra top offset, same scale as OffsetTop.
+;   bopacity=0..100            border's own opacity percent.
+;   brounded=on|off            rounded corners (RoundedCorners).
+;   bradius=N                  corner radius in px (Radius); ignored if rounded off.
 ;
-; [Difference from Alt+T pin border]
-;   The custom border is owned by the external interface, uses the unified
-;   border engine (follows window z-order, clipped by windows above), and
-;   does not touch AlwaysVisible / PinBorder or the Alt+T state.
+;   Short aliases:
+;     bc=bcolor  bm=bmode  bt=bthick  bo=boffset  bot=boffsettop
+;     bop=bopacity  br=brounded  brad=bradius
+;
+;   Omitted values fall back to the current [Border] / [Theme] config values;
+;   default color = BorderDrag. The external border uses the unified border
+;   engine (directly above its owner, clipped by windows above), is not added
+;   to AlwaysVisible / PinBorder, and does not touch the Alt+T state.
+;
+; [Why POS:]
+;   Colors/thickness/radius may change at runtime; POS: recomputes them for an
+;   existing window and rebuilds the border without touching position/content.
 ;
 ; [Usage]
-;   Double-click, look at the current desktop, then A/B are restyled by POS:.
+;   Double-click (on the current desktop) -> inspect the three windows ->
+;   after 2.5 s a message box reports results and A/B change appearance.
+;   Close the three Notepads to clean up.
 ; ==============================================================================
 
-global ChildGui := ""
+pidA := 0, pidB := 0, pidC := 0
+Run("notepad.exe", , , &pidA)
+Run("notepad.exe", , , &pidB)
+Run("notepad.exe", , , &pidC)
 
-; Child mode: when launched with --child <name>, create a normal window and stay alive
-if (A_Args.Length >= 2 && A_Args[1] = "--child") {
-    CreateChildWindow(A_Args[2])
-    return
-}
+; ---- A: topmost + 85% opacity + solid rounded full frame (left half) ----
+ra := AHK_WM_Send("WINDOW:pid=" pidA ",timeout=5000"
+    . ",top=on,wop=85,border=on,bcolor=FF5555,bmode=full"
+    . ",bthick=30,boffset=10,boffsettop=5,bradius=12,brounded=on,bopacity=90"
+    . ",pos=0,1/4,1/2,1/2")
 
-Main()
+; ---- B: 3-color gradient rounded frame + 70% opacity (right half) ----
+rb := AHK_WM_Send("WINDOW:pid=" pidB ",timeout=5000"
+    . ",top=off,wop=70,border=on,bcolor=FF5555+FFAA00+66CCFF,bmode=full"
+    . ",bthick=40,boffset=15,bradius=18,brounded=on,bopacity=75"
+    . ",pos=1/2,1/4,1/2,1/2")
 
-Main() {
-    pidA := AHK_WM_LaunchChild("StyleA")
-    pidB := AHK_WM_LaunchChild("StyleB")
-    pidC := AHK_WM_LaunchChild("StyleC")
-    Sleep(50)
+; ---- C: topmost + top-strip border (centered strip on top) ----
+rc := AHK_WM_Send("WINDOW:pid=" pidC ",timeout=5000"
+    . ",top=on,wop=100,border=on,bcolor=00FF99,bmode=top,bthick=60,bopacity=100"
+    . ",pos=1/4,0,1/2,1/8")
 
-    ; ---- Window A: topmost + 85% opacity + solid rounded full frame ----
-    ra := AHK_WM_Send("WINDOW:pid=" pidA ",title=StyleA,timeout=5000"
-        . ",top=on,wop=85,border=on,bcolor=FF5555,bmode=full"
-        . ",bthick=30,boffset=10,boffsettop=5,bradius=12,brounded=on,bopacity=90"
-        . ",pos=0,1/4,1/2,1/2")
+Sleep(2500)
+; Restyle existing windows via POS:
+hA := AHK_WM_HwndOfPid(pidA)
+hB := AHK_WM_HwndOfPid(pidB)
+p1 := 0, p2 := 0
+if hA
+    p1 := AHK_WM_Send("POS:hwnd=" Format("0x{:X}", hA)
+        . ",bcolor=00FF88+0099FF,bthick=50,bradius=24,bopacity=100,top=off")
+if hB
+    p2 := AHK_WM_Send("POS:hwnd=" Format("0x{:X}", hB) ",border=off,wop=off")
 
-    ; ---- Window B: 3-color gradient rounded frame + 70% opacity ----
-    rb := AHK_WM_Send("WINDOW:pid=" pidB ",title=StyleB,timeout=5000"
-        . ",top=off,wop=70,border=on,bcolor=FF5555+FFAA00+66CCFF,bmode=full"
-        . ",bthick=40,boffset=15,bradius=18,brounded=on,bopacity=75"
-        . ",pos=1/2,1/4,1/2,1/2")
-
-    ; ---- Window C: topmost + top strip border ----
-    rc := AHK_WM_Send("WINDOW:pid=" pidC ",title=StyleC,timeout=5000"
-        . ",top=on,wop=100,border=on,bcolor=00FF99,bmode=top,bthick=60,bopacity=100"
-        . ",pos=1/4,0,1/2,1/8")
-
-    Sleep(2500)
-    ; ---- POS: restyle existing windows ----
-    hA := 0, hB := 0
-    try hA := WinExist("ahk_pid " pidA " ahk_class AutoHotkeyGUI")
-    try hB := WinExist("ahk_pid " pidB " ahk_class AutoHotkeyGUI")
-    p1 := 0, p2 := 0
-    if hA
-        p1 := AHK_WM_Send("POS:hwnd=" Format("0x{:X}", hA)
-            . ",bcolor=00FF88+0099FF,bthick=50,bradius=24,bopacity=100,top=off")
-    if hB
-        p2 := AHK_WM_Send("POS:hwnd=" Format("0x{:X}", hB) ",border=off,wop=off")
-
-    MsgBox("WINDOW return: A=" ra " B=" rb " C=" rc "`n"
-         . "POS return: restyle A=" p1 " clear B=" p2,
-         "Window Example 3", "Iconi")
-    ExitApp
-}
-
-CreateChildWindow(name) {
-    global ChildGui
-    ChildGui := Gui("+Resize", name)
-    ChildGui.BackColor := "202830"
-    ChildGui.SetFont("s16 cFFFFFF", "Segoe UI")
-    ChildGui.AddText("x20 y20 w460 h100 Center", "Window " name)
-    ChildGui.SetFont("s10 cAAAAAA", "Segoe UI")
-    ChildGui.AddText("x20 y130 w460 h30 Center", "Opened through AHK_WM external interface")
-    ChildGui.Show("w500 h220")
-}
+MsgBox("WINDOW return: A=" ra "  B=" rb "  C=" rc "`n"
+     . "POS return:   restyle A=" p1 "   clear B=" p2,
+     "Window Example 3", "Iconi")
+ExitApp
 
 ; ------------------------------------------------------------------------------
-; AHK_WM_Send(payload) — generic helper; copy this function into your scripts.
+; AHK_WM_Send(payload) — generic helper; copy this function into your own scripts.
 ; ------------------------------------------------------------------------------
-; Parameters:
-;   payload — message text (UTF-16) sent to wm.ahk
-; Returns:
-;   WINDOW:/POS: 1 = executed or accepted, 0 = failed, -1 = wm.ahk not found
-;   QUERY:DESKTOP: desktop number (1-9), 0 = unknown
+; [Purpose]
+;   Sends one WM_COPYDATA message to the running wm.ahk and returns the
+;   interface LRESULT.
 ;
-; Implementation:
-;   1. Finds the hidden wm.ahk main window via DetectHiddenWindows.
-;   2. Builds COPYDATASTRUCT (dwData=0) as required by WM_COPYDATA.
-;   3. Passes this script's window handle as wParam (the interface skips
-;      the caller's own window when matching new windows).
+; [Parameter]
+;   payload — UTF-16 text for wm.ahk, e.g. "WINDOW:desktop=2,pid=1234".
+;             Full command syntax is documented in each example header and in
+;             docs/config-reference.md -> "External interfaces (WM_COPYDATA)".
+;
+; [Return value]
+;   WINDOW: / POS:       1 = executed or queued; 0 = failed/bad syntax; -1 = wm.ahk not found
+;   QUERY:DESKTOP        desktop number 1-9 (0 = unknown)
+;
+; [Implementation]
+;   1. After DetectHiddenWindows(true), find the hidden main window by
+;      "wm.ahk ahk_class AutoHotkey" (the script main window, not the bar GUI).
+;   2. WM_COPYDATA expects a COPYDATASTRUCT:
+;        offset 0                 dwData (always 0)
+;        offset A_PtrSize         cbData (UTF-16 bytes, including final null)
+;        offset A_PtrSize * 2     lpData (pointer to the string buffer)
+;   3. wParam is this script's window handle (A_ScriptHwnd); the interface
+;      skips the caller's own window when matching new windows.
+;   4. SendMessageTimeoutW with a 3000 ms timeout avoids hanging your script
+;      if wm.ahk is busy; SMTO_ABORTIFHUNG = 0x2 and the 7th argument receives
+;      the LRESULT.
+;   5. Note: WINDOW is asynchronous — it does not wait for the window to be
+;      created; it only returns "accepted".
 ; ------------------------------------------------------------------------------
 AHK_WM_Send(payload) {
     DetectHiddenWindows(true)
@@ -133,14 +141,18 @@ AHK_WM_Send(payload) {
     return ok ? res : -1
 }
 
-; Ask which virtual desktop a window is on (1-9, 0 = unknown)
+; Ask which virtual desktop a window is on: 1-9, 0 = unknown
 AHK_WM_QueryDesktop(hwnd) {
     return AHK_WM_Send("QUERY:DESKTOP:hwnd=" Format("0x{:X}", hwnd))
 }
 
-; Launch a child window process of this script (acts as a normal app window), return PID
-AHK_WM_LaunchChild(tag) {
-    pid := 0
-    Run('"' A_AhkPath '" "' A_ScriptFullPath '" --child ' tag, A_ScriptDir, , &pid)
-    return pid
+; Find a process's top-level window by PID (used for POS: restyling)
+AHK_WM_HwndOfPid(pid) {
+    for h in WinGetList("ahk_pid " pid) {
+        try {
+            if (WinGetTitle(h) != "")
+                return h
+        }
+    }
+    return 0
 }

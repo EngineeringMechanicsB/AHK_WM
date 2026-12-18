@@ -1,25 +1,19 @@
-> **2026-12-17 更新提示（v2.16.0）**：本文写于 v2.14.0，代码地图与行号已漂移。请优先阅读
-> `docs/CHANGELOG-zh.md`、`docs/config-reference-zh.md` 与 `docs/Examples/WindowExamples/`。
-> v2.16.0 主要变化：统一边框引擎（`BorderEnginePlace` / WinEvent 钩子，修复置顶边框闪烁与重叠裁剪）、
-> `[General] CloseWindowTarget`、每桌面 WTM/卷轴开关（`WTMToggleCurrent` / `ScrollToggle`，移除
-> `ScrollableDesktops`）、Reload 状态持久化扩展、外部接口 `WINDOW:` / `POS:` / `QUERY:DESKTOP`
-> （含置顶、窗口透明度、自定义边框参数）。卷轴模型为链+Card（非旧文的 Pages）；多屏带一节仍为历史建议。
+# AI 交接文档 — AHK_WM 项目结构、关键技术与修改指南
 
-# AI 交接文档 — AHK_WM 现状、坑与后续
-
-> 撰写：2026-10-29。基线 `v2.14.0` + 本地未发布改动（9 项，见第 3 节）。
-> 读者：接手继续改 `wm.ahk` 的 AI（或人）。行号基于 2026-10-29 的 11446 行版本，
-> 改动后会漂移，请用函数名 grep，不要相信行号。
+> 面向接手修改 `wm.ahk` 的 AI / 开发者。**本文不绑定版本号、不写具体行号**；
+> 行号会随代码漂移，请用文中的函数 / 类名搜索定位。
 
 配套文档：
 
 | 文档 | 内容 |
 |---|---|
-| `docs/tools/01-算法说明.md` | 现在怎么算（平铺 / 滚动 / Overview），以及多屏带的目标算法 |
-| `docs/tools/02-当前问题.md` | 本轮 9 个问题的现象、根因、修法 |
-| `docs/tools/03-待拍板.md` | 还没定的决策，带推荐项 |
-| `docs/tools/AI-NOTES.md` | 更早一轮的踩坑记录（编码、ByRef、`/validate`、错误弹窗） |
-| `docs/CHANGELOG-zh.md` | 对外更新日志 |
+| `docs/tools/01-算法说明.md` | 平铺、槽位、方向、卷轴、Overview、边框引擎的计算方式 |
+| `docs/tools/02-常见问题与排障.md` | 常见现象、根因与排查方法（含历史坑） |
+| `docs/tools/03-设计约定与扩展.md` | 设计决策、扩展点、未做功能 |
+| `docs/tools/AI-NOTES.md` | 环境与 AHK v2 踩坑（编码、`/validate`、ByRef 等） |
+| `docs/config-reference.md` / `-zh.md` | 配置项与外部接口完整参考 |
+| `docs/Examples/` | OSD / Bar / Window 接口的中英双语示例（AHK + Python） |
+| `docs/CHANGELOG.md` / `-zh.md` | 更新日志 |
 
 ---
 
@@ -36,396 +30,198 @@
 | 运行日志 | `C:\Users\Administrator\.config\AHK_WM\wm.log`（+ `.old`） |
 | AutoHotkey | `C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe` |
 
-改仓库 ≠ 改运行中的脚本。部署流程见第 9 节。
+改仓库 ≠ 改运行中的脚本：改完并验证后复制到运行副本，用户按 `Alt+R` 重载。
+不要直接编辑运行副本；改任何东西前先备份到 `history/backups/`。
 
-### 编码（必须保持）
+### 编码
 
-- `wm.ahk`：**UTF-8 带 BOM + CRLF**。BOM 掉了 AHK 按 ANSI 读，中文全乱。
+- `wm.ahk`：**UTF-8 带 BOM**（BOM 掉了中文会乱）。
 - `wm_config.ini`、`docs/Examples/example-configs/wm_config.ini`：**UTF-16 LE**。
-  用 UTF-8 工具重写会直接毁配置，脚本下次启动读不到任何键。
-- 用 Python 改脚本：`encoding='utf-8-sig'` 读写，`newline=''`，最后显式把 LF 转回 CRLF。
+  用 UTF-8 工具重写会毁配置；Python 读写用 `encoding='utf-16'`，保留原换行风格。
+- 修改 `wm.ahk` 用 Python 时：`encoding='utf-8-sig'`，注意换行（读进来统一 `\n`，写回按原文件的 CRLF/LF 恢复），否则会刷新整份 diff。
 
 ---
 
-## 2. 当前状态一句话
+## 2. 项目一句话与代码地图
 
-单文件脚本，11446 行，版本号仍写 `2.14.0`（用户要求最后统一升 `2.15.0`）。
-本轮 9 项修复已完成、语法校验通过、已部署到运行副本，单屏行为现场验证过；
-**多显示器相关代码路径在本机无法验证**（本机只有一块 1600×900 屏），
-用户会拿回家用真实多屏环境复测。
+单文件 AutoHotkey v2 窗口管理器：虚拟桌面 + 智能平铺 + WTM（键盘平铺/卷轴/Overview）+
+统一边框引擎 + 状态栏/OSD/饼菜单/WinSelect/剪贴板 + `WM_COPYDATA` 外部接口。
 
-未提交的东西：`wm.ahk`、`docs/Examples/example-configs/wm_config.ini`。
-仓库根目录有若干不该提交的产物：`wm.ahk.bak`、`wm32.exe`、`wm64.exe`、
-`wm_osd.ahk`、`README-zh.md`（旧副本）。**不要 `git add -A`**。
+按功能找函数/类（不要背行号）：
 
----
-
-## 3. 本轮（2026-10-29）改了什么
-
-| 编号 | 内容 | 主要落点 |
+| 区段 | 关键名字 | 说明 |
 |---|---|---|
-| B1 | Overview 最小缩放、画布可超屏、视口跟随焦点、1px 下限 | `_OverviewEnter` / `_OverviewEnsureVisible` / `_OverviewApplyViewport` |
-| B2 | 普通热键按住只触发一次 | `RegHotkey` 第三参 `once`、`HotkeyOnce` / `OnceRun` / `HotkeyMainKey` |
-| B3 | 托盘 Exclude / Diagnose 改成“点选窗口” | `PickWindowThen` / `PickWindowClick` / `PickFinish` |
-| B4 | 进 WTM 真正聚焦（含 AttachThreadInput 兜底） | `WTM.Activate` / `FocusWindowSafely` |
-| B5 | Alt+D 不再抓其他桌面最小化窗口 | `GetVisibleWindow` 跳过最小化 |
-| B6 | 最小化后恢复能重新平铺 | `_MemberSig` 跳过最小化 |
-| B7 | Overview 分割线随视口移动、屏外首显不可见 | `_OverviewDrawDividers` / `_OverviewAddLine` / `_AnimGui` |
-| B8 | 切回滚动桌面归拢屏外窗口，且不改尺寸 | `SwitchDesktop` → `_GatherDesktop`；`_MoveNoResize` |
-| B9 | 非 WTM 操作统一目标 = 光标下窗口 | `_GetTargetHwnd`，见第 6 节 |
-
-附带：去掉全局 100px 窗口过滤（改 2px）；托盘菜单加版本号；
-`[GUI] OverviewMinScale`（默认 0.35）进模板与示例配置。
-
----
-
-## 4. 代码地图（单文件，从上到下）
-
-| 区段 | 行（约） | 说明 |
-|---|---|---|
-| 顶部全局 | 1–320 | `WM_Version`、主题、GUI 尺寸、日志、吸附、WTM 全局 |
-| 日志 | 650–720 | `WMLog`，按级别过滤、去重（同 key 每 50 次才写一次）、512KB 轮转 |
-| 配置模板 | 约 2260–2520 | `DefaultIni`，首次运行写出的完整配置文件 |
-| 配置加载 | 约 2520–2760 | `IniRead` / `CfgRead`（旧键回退）、`ParseScrollDesktops` |
-| 热键注册 | 1770–1900 | `RegHotkey`、`HotkeyOnce`、`RegisterAllHotkeys` |
-| OSD | 3137+ | `class OSD`，`Show` / `ShowExternal` / `_ParseOpts` |
-| 外部接口 | 3316–3400 | `OnMessage(0x4A, _WM_OnCopyData)`，`OSD:` / `BAR:` 解析 |
-| 边框 | 3585+ | `class PinBorder`（Win32 分层窗口画边框，非 GUI） |
-| 饼菜单 | 3811+ | `class PieMenu` |
-| 状态栏 | 4405+ | `class StatusBar`，部件、渐变、外部部件 `external_N` |
-| 显示器 / 槽位 | 5200–5750 | `IsBarWindow`、`GetTileArea`、`GetSlotTable`、`GetLayoutRule` |
-| 平铺入口 | 5999+ | `TileCurrentMonitor`（Alt+D） |
-| 可见窗口收集 | 6225–6320 | `IsTilableWindow`、`GetVisibleWindow`、`GetVisibleWindowsOnMonitor` |
-| 拖拽 / 吸附 | 6478–6700 | `DragMoveHandler`、`DragResizeHandler`、`SnapWindow` |
-| **WTM 类** | 6784–10150 | 全部平铺 / 滚动 / Overview / 全屏逻辑 |
-| 桌面切换 | 3957+ | `SwitchDesktop`、`MoveWindowToDesktop`、`MoveAndSwitch` |
-| 非 WTM 窗口操作 | 3695–3800 | `_GetHwndUnderMouse`、`_GetTargetHwnd`、`_MoveNoResize`、关闭/最小化/最大化/置顶/透明度 |
-| 托盘 | 约 11350 | `SetupTrayIcon`，菜单含禁用版本号项 |
-| 启动 | 文件末尾 | 加载配置、注册热键、`WTM.Tick` 定时器 |
-
-### WTM 关键方法
-
-| 方法 | 行（约） | 作用 |
-|---|---|---|
-| `Activate` / `Deactivate` | 6830 / 6902 | 进出 WTM，恢复/记录顺序 |
-| `OnDesktopSwitched` | 6955 | 切桌面后重建顺序 |
-| `AutoTile` | 7105 | 每屏 `_RePlace` |
-| `_RePlace` | 7132 | 单屏按槽位表摆放 |
-| `_ScrollInit` / `_ScrollRestore` / `_ScrollReindex` | 7339 / 7356 / 7388 | 页数组生命周期 |
-| `_ScrollSync` | 7431 | 成员变化 → 页归属修正 |
-| `_ScrollLayout` | 7501 | 一页的矩形计算 |
-| `_ScrollParkAnchor` | 7550 | 非当前页停到显示器并集之外 |
-| `_ScrollApplyAll` | 7566 | 全页应用 |
-| `_GatherAllOffscreen` / `_GatherDesktop` | 7653 / 7690 | 归拢屏外窗口（只移不缩放） |
-| `_ScrollFlipPageFocus` / `_ScrollMovePage` | 7804 / 7862 | 页边翻页 |
-| `_AnimMove` / `_AnimGui` / `AnimTick` | 7990 / 8033 / 8060 | 所有动画，含分割线 GUI |
-| `FocusDir` / `MoveDir` | 8330 / 8387 | 页内方向选择 |
-| `MoveToMonitorDir` / `FocusToMonitorDir` | 8472 / 8507 | 物理跨屏 |
-| `Tick` / `_SlowCheck` | 8161 / 8177 | 250ms 巡检，成员签名变化 → AutoTile；**Overview 中会重进**（见 J1） |
-| `ToggleOverview` / `_OverviewEnter` / `_OverviewExit` | 9485 / 9792 / 9889 | Overview |
-| `_OverviewDrawDividers` / `_OverviewAddLine` | 9676 / 9602 | 分割线 |
-| `_OverviewApplyViewport` / `_OverviewEnsureVisible` | 9750 / 9766 | 视口平移 |
-| `_ForcePlace` | 9916 | 直接 `SetWindowPos`（含尺寸） |
+| 全局与配置 | `WM_Version`、`DefaultIni`、`LoadOrInitConfig`、`CfgRead`、`IniRead` | 默认配置模板、旧键回退、迁移 |
+| 日志 | `WMLog`、`WMLogErr`、`WMGuard` | 分级、去重、轮转 |
+| 热键 | `NormalizeHotkey`、`HotkeyOnce`、`RegHotkey`、`RegisterAllHotkeys` | 自然语法 → AHK 写法；按住只触发一次 |
+| 桌面 | `Desktops`、`AlwaysVisible`、`DesktopFocus`、`SwitchDesktop`、`MoveWindowToDesktop`、`HideWin`/`ShowWin` | 虚拟桌面成员表与显隐 |
+| 平铺数学 | `ParseLayoutRules`、`GetSlotTable`、`SlotAssign`、`GetTileArea`、`TileWindowsOnMonitor`、`TileCurrentMonitor` | 槽位表、规则优先、可见边框适配 |
+| 窗口收集 | `GetVisibleWindow`、`GetVisibleWindowsOnMonitor`、`IsTilableWindow`、`GetWindowVisualRect`、`FitWindowRect` | DWM 可见矩形、过滤 |
+| WTM | `class WTM`：`Activate`/`Deactivate`/`_StopMode`/`Toggle`/`ToggleCurrent`/`ToggleScroll`、`AutoTile`、`_RePlace`、`RebuildOrder`、`Tick`、`FocusDir`、`MoveDir`、`Resize`、`CloseFocused` | 平铺模式、每桌面状态、焦点/移动/缩放 |
+| 卷轴链 | `WTM` 内 `ScrollChain`、`ScrollPages`（卡片数组）、`_ScrollInit`/`_ScrollRestore`/`_ScrollSync`/`_ScrollCompute`/`_ScrollApplyLayout`、`_ScrollMovePage` | 显示器链 + Card 模型 |
+| Overview | `ToggleOverview`、`_OverviewEnter`、`_ComputeModelRects`、`_OverviewApplyViewport`、`_OverviewDrawDividers` | 画布坐标 + 视口平移 |
+| 边框 | `class BorderFrame`、`BorderZInit`/`BorderZSnapshot`/`BorderZClips`/`BorderEnginePlace`、`class DragBorder`、`class PinBorder`、`WTM.BorderMap`、`class AllBorders`、`ExtBorderFrames` | 统一 z-order 跟随 + 遮挡裁剪 |
+| 窗口操作 | `_GetTargetHwnd`、`ResolveCloseWindowTarget`、`CloseWindowAny`、`ToggleTopUnderMouse`、`AdjustTransparency`、`SnapWindow` | 光标/焦点目标、关闭例外 |
+| 状态栏 | `ParseBarLayout`、`class BarInstance`、`CreateStatusBar`、`UpdateStatusBar`、`external_N` | 多栏、渐变、外部部件 |
+| OSD | `class OSD`、`OSD.Show`、`OSD.ShowExternal` | 内部单实例 + 外部独立池 |
+| 外部接口 | `_WM_OnCopyData`、`_ExtEnqueue`、`_ExtHandlePos`、`_ExtExecuteWindow`、`_ExtApplyProps`、`_ExtQueryDesktop`、`_ExtBorderTick` | `OSD:`/`BAR:`/`WINDOW:`/`POS:`/`QUERY:DESKTOP` |
+| 重载状态 | `SaveLayoutStateForReload`、`RestoreLayoutState`、`WTM.RestoreFromReload` | `wm_layout.dat` 持久化 |
+| 其它 | `class PieMenu`、`class WinSelect`、剪贴板、电源菜单、`WelcomeScreen` | 辅助模块 |
 
 ---
 
-## 5. 核心数据模型
+## 3. 核心数据模型与不变量
 
 ```ahk
 ; 桌面
-CurrentDesktop           ; 1..9
-Desktops[d]              ; 该桌面的 hwnd 列表
-AlwaysVisible            ; 固定（所有桌面可见）的 hwnd 集合
-DesktopFocus[d]          ; 切回该桌面时要恢复的焦点 hwnd
-
-; 滚动（只一台屏）
-WTM.ScrollOn             ; 当前桌面是否滚动
-WTM.ScrollMon            ; 滚动屏序号（1-based）
-WTM.ScrollPages          ; 数组，每项 Page = Map(monIdx -> hwnd 数组)
-WTM.ScrollView           ; 当前页号（1-based）
-WTM.ScrollOwner[hwnd]    ; 窗口归属显示器
-WTM.ScrollPageOf[hwnd]   ; 窗口归属页号
-WTM.ScrollDesktop        ; 页快照按桌面保存
-
-; 顺序
-WTM.TileOrder            ; 当前桌面所有被管窗口顺序
-WTM.DesktopOrders[d]     ; 每桌面顺序
-
-; Overview（全部是画布坐标）
-OverviewRects[hwnd]      ; {x,y,w,h} 画布坐标
-OverviewView             ; {tx,ty,vx,vy,cw,ch,tw,th,wx0,wy0,s}
-OverviewPages            ; 页矩形（画布坐标）
-OverviewFrames           ; 分割线 GUI 列表
-Overview_SmallKeep       ; 退出时白名单，AutoTile 期间有效
-
-; 动画
-WTM.Anim[hwnd]           ; {x,y,w,h,sx,sy,sw,sh,t0,...}
+CurrentDesktop, Desktops[d], AlwaysVisible, DesktopFocus
+; 每桌面 WTM/卷轴状态
+WTM.GlobalOn, WTM.DesktopOn[d], WTM.DesktopScroll[d]
+WTM.DesktopOrders[d], WTM.DesktopFocusWTM[d], WTM.DesktopExcluded[d]
+WTM.DesktopAdoptTop[d], WTM.ScrollDesktop[d]
+; 会话内
+WTM.Active, WTM.TileOrder, WTM.FocusHwnd, WTM.Excluded, WTM.AdoptTop
+WTM.ScrollOn, WTM.ScrollChain, WTM.ScrollPages, WTM.ScrollView
+WTM.BorderMap, WTM.BorderState
+; 边框引擎
+Border_Hwnds（所有边框窗口登记表）, ExtBorderFrames（外部窗口自定义边框）
+; 外部接口
+ExtPending（等待捕获的窗口请求）, ExtAssigned, Ext_DeferredTile
 ```
 
-### 屏幕坐标换算（Overview 唯一的换算入口）
+必须维持的约束：
 
-```ahk
-screen.x = v.tx + canvas.x - v.vx
-screen.y = v.ty + canvas.y - v.vy
+1. **最小化窗口不参与收集/归拢**（`WinGetPos` 会返回假 `160×28`）；只移动不改尺寸用 `_MoveNoResize`。
+2. 非当前桌面 / 屏外卷轴卡片的坐标必须停在所有显示器并集之外，或被隐藏。
+3. `ScrollView` 从 1 开始；`ScrollPages` 空时视为 1；改卡片后调 `_ScrollReindex`。
+4. `ScrollOwner` / `ScrollPageOf` 必须与 `ScrollPages` 一致。
+5. **所有边框**（置顶/拖拽/WTM/全窗口/外部）走 `BorderEnginePlace`：
+   直接位于所属窗口正上方（同 topmost/普通层），区域减去所有位于窗口上方的可见窗口矩形。
+   不要恢复"每帧 `WinSetAlwaysOnTop`"或各自算 z-order。
+6. `Border_Hwnds` 必须随 `BorderFrame` 创建/销毁同步（直接 `DestroyWindow` 的路径也要删除登记）。
+7. 非 WTM 的窗口操作目标 = 光标下窗口（`_GetTargetHwnd`）；关闭热键走
+   `ResolveCloseWindowTarget` + `[General] CloseWindowTarget`（光标不在任何窗口上不关闭任何窗口）。
+8. WTM/卷轴规则：`ScrollToggle` 开启卷轴会自动开 WTM+卷轴，关闭卷轴会同时退出 WTM；
+   `WTMToggle` 是全局开关并清空桌面覆盖；`WTMToggleCurrent` 只切当前桌面。
+9. 外部接口的 `WINDOW:` 必须异步、不阻塞调用方；`QUERY:DESKTOP` 的 LRESULT 为桌面号。
+10. Reload 恢复时若前台是新打开的窗口不抢焦点；否则恢复原焦点。
+
+---
+
+## 4. 关键技术
+
+### 4.1 边框引擎与 WinEvent
+
+- `BorderZInit()` 注册 `SetWinEventHook`：`EVENT_SYSTEM_FOREGROUND (0x0003)`、
+  `EVENT_OBJECT_REORDER (0x8004)`、`EVENT_OBJECT_SHOW (0x8002)`，回调只向隐藏辅助窗口
+  `PostMessage(0x8001, event, hwnd)`（跨线程安全），`_BorderZOnNotify` 在主线程刷新边框并
+  派发窗口显示事件给外部接口。
+- `BorderZSnapshot()` 一次遍历顶层 z-order 得到可见窗口矩形表；`BorderZClips()` 取 owner
+  上方窗口矩形，裁剪到边框局部坐标；`BorderEnginePlace()` 缓存区域签名，仅在几何/遮挡变化时
+  `SetWindowRgn`，并只在 z-order 不正确时用 `SetWindowPos` 插到 owner 正上方一次。
+- 分层透明 GUI 首次 `Show` 必须在屏幕内，否则 DWM 可能不合成（先屏内显示再移动到目标坐标）。
+- `BorderFrame` 的创建/销毁同时维护 `Border_Hwnds`；孤儿清扫（`SweepOrphanBorders` /
+  `_ForceSweepBorders`）要保留所有边框表（含 `ExtBorderFrames`）。
+
+### 4.2 外部接口
+
+- 入口 `_WM_OnCopyData`（`WM_COPYDATA 0x4A`，wParam 为发送方窗口句柄），支持
+  `OSD:`、`BAR:`、`WINDOW:`、`POS:`、`QUERY:DESKTOP`。细节见 `docs/config-reference*.md`。
+- `WINDOW:` 匹配键：`pid` / `exe` / `class` / `title` / `title_re` / `hwnd`；
+  带 `pid` 时立即扫描已存在窗口；无 pid 时快照已匹配窗口，只捕获请求之后新出现的窗口。
+  `timeout` 到期写 WARN 并丢弃；`_ExtPumpTick` 100ms 兜底 + SHOW 事件即时捕获。
+- 分数位置 `pos=x,y,w,h` 与配置 `Rules` 对齐（`1`、`1/2`、`0.5`、`50%`），相对工作区
+  （`BarReserve` 扣除状态栏）；`+` 分隔渐变颜色（`,` 是键分隔符）。
+- 外观参数由 `_ExtApplyProps` 处理：`top`、`wop`、`border`、`bcolor`、`bmode`、
+  `bthick`、`boffset`、`boffsettop`、`bopacity`、`brounded`、`bradius`（及短别名）；
+  0–100 刻度值用 `Pct2Border` / `Pct2Alpha` 换算成 px / alpha。
+- 后台桌面 `tile=on` 在隐藏窗口前解析显示器编号并存入 `Ext_DeferredTile`，
+  `SwitchDesktop` 切到该桌面且不在 WTM 时执行 `_ExtTileMonitor`。
+- 外部边框在 `_ExtBorderTick` 中刷新，走统一边框引擎；窗口最小化/不可见时隐藏边框。
+
+### 4.3 WTM / 卷轴 / 状态切换
+
+- 进入 `OnDesktopSwitched(target, fromInactive)` 会：清理上桌面瞬态 → 恢复该桌面顺序、
+  卷轴快照、浮动窗口、焦点 → `AutoTile` → 刷新边框 → 启动 `Tick` / 挂起 AllBorders。
+- `Deactivate` → `_StopMode(keepState, showOSD, rebuildAll)`：退出全屏/单人/浮动、
+  显示滚动隐藏窗口、归拢屏外窗口、清边框。切到非 WTM 桌面时用 `keepState=true`
+  保留该桌面顺序/卷轴/焦点以便切回。
+- 每个桌面状态在切走时由 `SaveOrderForDesktop` 保存；`Reload` 写入 `wm_layout.dat`
+  （`GW / WM<n> / WS<n> / WF<n> / WO<n> / WX<n> / WP<n>`），启动后
+  `WTM.RestoreFromReload` 静默恢复（临时把 `WTM_AnimMs := 0`）。
+- 卷轴卡片模型：`ScrollChain` 是显示器编号数组，每个 `ScrollPages[k]` 是一张卡片的窗口数组；
+  `ScrollView` 是第 1 个槽位显示的卡片号，始终有 `ScrollPages.Length >= 1`。
+- WTM 内 `Alt+T` 悬浮：`Excluded` + `_MoveFloated` 居中/固定尺寸；进入 WTM 前已置顶的
+  窗口由 `_AdoptTopmost` 接管为悬浮并在退出时通过 `AdoptTop` 恢复原置顶状态。
+
+### 4.4 窗口放置与 DWM
+
+- `GetWindowVisualRect` 用 `DWMWA_EXTENDED_FRAME_BOUNDS` 取可见边框；`FitWindowRect`
+  把目标可见矩形换算成 `SetWindowPos` 外框（`[Tiling] FrameFit`）。
+- `WinMove` 对最小化窗口会写坏恢复尺寸；只移位置用 `_MoveNoResize`。
+- 平铺槽位量化到像素网格，`Rules` 字符串可直接从日志复制回配置。
+
+---
+
+## 5. 怎么安全地改代码
+
+1. **先备份**：`repo/wm.ahk` 和运行副本各备份一份到 `history/backups/wm.ahk.*`。
+2. **先定位再改**：用 `grep` 搜函数/类名；不要依赖旧文档行号。
+3. **改完必须通过**：
+   - `bash docs/tools/validate.sh wm.ahk`（纯语法，`OK` 才继续）
+   - `bash docs/tools/run_testslots.sh`（槽位/方向数学断言，应显示 `全部通过`）
+   - 改动外部接口/示例：`validate.sh docs/Examples/WindowExamples/*/*.ahk` + Python 语法检查
+4. **部署**：`cp repo/wm.ahk "C:/Users/Administrator/Desktop/zxw/StartUp/wm.ahk"`，让用户 `Alt+R`
+   重载；改完不要直接提交，先让用户测试。
+5. **调试**：
+   - `[Logging] Level=DEBUG`、`[Tiling] WTMDebug=on` 临时开诊断日志，用完删除临时日志。
+   - 错误弹窗监控：`docs/tools/ahk-error-watcher.ahk`（配合 `ocr.ps1`）记录到 `docs/tools/errors.log`。
+   - `docs/tools/check_borders.ps1` 列出 `AHKWM_BORDER` 窗口查边框泄漏。
+   - `docs/tools/probe_pick.ahk` 随机布局验证方向选择。
+6. **注释与提交**：英文在前、中文简短；避免叙事性注释；提交信息 `<type>: <摘要>`，
+   不提交 `*.exe`、`*.bak`、运行副本、截图等产物。
+7. **跨模块改动先想数据流**：桌面成员 → WTM/卷轴 → 边框 → 外部接口 → Reload 状态，
+   五处状态要同步（例如外部接口添加窗口是否进入 `Desktops[d]`、是否触发平铺、是否被 WTM 接管）。
+8. **版本号只在用户要求时改**：`bash docs/tools/sync_version.sh --set X.Y.Z`
+   会同步 README / 配置参考的版本号，并检查两份 CHANGELOG 存在 `### vX.Y.Z` 条目。
+
+---
+
+## 6. 测试环境与限制
+
+- 本机常见只有一块屏（1600×900）：跨屏、混合 DPI、多屏卷轴链需在用户多屏环境验证。
+- `Ahk2Exe` 在本机不可用（总是 `Failed to compile:`），发布由用户在别处编译。
+- 无 `#Warn` 下 AHK v2 未赋值变量可能只在运行时暴露；写完用最小脚本+错误监控验证。
+
+---
+
+## 7. 外部接口速查（最常用）
+
+```text
+OSD:文本[:时长ms][:fs=N,op=N,bg=RRGGBB,tx=RRGGBB,pos=N,rd=on,rr=N,tag=...]
+BAR:N:lo/hi:文本:bg=RRGGBB,tx=RRGGBB,rd=on,rr=N,fs=N,wrap=N
+WINDOW:desktop=N,pid=N|hwnd=0x...|exe=...|class=...|title=...
+       [,pos=x,y,w,h][,mon=N|cursor|primary][,tile=on]
+       [,top=on|off][,wop=10..100|off][,border=on|off]
+       [,bcolor=RRGGBB[+RRGGBB...]][,bmode=full|top][,bthick=0..100]
+       [,boffset=0..100][,boffsettop=0..100][,bopacity=0..100]
+       [,brounded=on|off][,bradius=N][,timeout=ms]
+POS:<same keys, usually hwnd=0x...>
+QUERY:DESKTOP[:hwnd=0x...|pid=N]    ; LRESULT = 1..9, 0 = unknown
 ```
 
-分割线、窗口、导航、拖拽全部走这一条。任何地方直接用 `r.x` 当屏幕坐标都是 bug
-（B7 之前就是这样漏的）。
+- `WINDOW:` / `POS:` 返回 1=已执行或已受理，0=失败/格式错误，-1=未找到 wm.ahk。
+- 完整键表与例子见 `docs/config-reference-zh.md` 和 `docs/Examples/`。
 
 ---
 
-## 6. 必须维持的不变量
-
-1. **非当前页停在所有显示器并集之外**（`_ScrollParkAnchor`）。否则会在相邻屏露出来。
-2. `ScrollView` 从 1 开始；`ScrollPages` 空时视为 1。
-3. `ScrollPageOf` / `ScrollPages` 必须一致，改页后调 `_ScrollReindex`。
-4. **最小化窗口不参与收集、不参与归拢**。`WinGetPos` 对最小化窗口返回假 rect
-   （常见 `160×28`），任何 `WinMove` 都会把这个假尺寸写成恢复尺寸。
-5. 只移动不改尺寸 → `_MoveNoResize`（`SetWindowPos` + `SWP_NOSIZE`）。
-6. **非 WTM 的窗口操作目标 = 光标下窗口**（`_GetTargetHwnd`）。WTM 内部仍用
-   `FocusHwnd`。新增非 WTM 操作时不要写 `WinExist("A")`。
-7. Overview 退出必须设 `Overview_SmallKeep`，`AutoTile` 结束后清空。
-8. 外部边框 / 分割线 / OSD 都是独立分层窗口，不进 `BorderMap`，但要进孤儿清扫保留列表。
-
----
-
-## 7. 踩坑清单（本轮新增，按代价排序）
-
-### 7.1 分层窗口第一次 `Show` 在屏幕外 → DWM 永不合成
-
-- 现象：Overview 分割线只显示“进 Overview 那一刻屏内可见”的那几条，左右移动后新页缝没有线。
-- 根因：`Gui.Show()` 加 `WinSetTransparent` 的分层窗口，首次显示坐标落在屏幕外时
-  DWM 不建合成表面；之后 `SetWindowPos` 移进屏幕仍然不可见。
-- 修法（`_OverviewAddLine`）：先 clamp 到屏幕内 `Show`，再 `_MoveNoResize` 到真实坐标。
-
-```ahk
-sx := Max(0, Min(A_ScreenWidth - w, x))
-sy := Max(0, Min(A_ScreenHeight - h, y))
-g.Show(Format("x{} y{} w{} h{} NoActivate", sx, sy, w, h))
-if (sx != x || sy != y)
-    _MoveNoResize(g.Hwnd, x, y)
-```
-
-- 适用范围：任何“创建后立刻放到画布/虚拟坐标”的 GUI（以后做多屏带还会遇到）。
-
-### 7.2 最小化窗口的假 rect
-
-- `WinGetPos` 返回 `160×28`；`WinMove` 会把它写成恢复尺寸，用户看到窗口变小。
-- 修法：收集阶段跳过 `WinGetMinMax(hwnd) = -1`；移动一律用 `_MoveNoResize`。
-- 相关：`_GatherAllOffscreen`、`_GatherDesktop`、`GetVisibleWindow`、
-  `GetVisibleWindowsOnMonitor`、`_MemberSig` 都已加最小化跳过滤镜。
-
-### 7.3 `KeyWait` 不接受带修饰符的键名
-
-`NormalizeHotkey` 产出 AHK 写法（`!w`、`!{Enter}`）。`KeyWait("!w")` 直接抛
-`Parameter #1 invalid`，包装静默失效，热键照旧连发。
-
-- `HotkeyMainKey()` 先剥 `! ^ + # ~ * $ < >`，`{Enter}` 去花括号，再判断
-  `WheelUp/Down/LButton/RButton/MButton` 与 `&` 组合键 → 返回空，退回连发。
-- 连发白名单：WTM 方向/移动/缩放、跨屏移动/聚焦、Alt+滚轮、拖拽。
-
-### 7.4 未初始化全局在 AHK v2 直接报错
-
-`PickActive` / `PickCb` 之前没有声明，托盘点 Exclude 无反应，日志里是
-`This global variable appears to never be assigned a value`。现在在全局区初始化。
-
-### 7.5 `Map` 缺键会抛异常
-
-`Map()[key]` 不返回空串，直接 `Item has no value`。一律先 `.Has()`。
-
-### 7.6 `//` 只接受整数
-
-`GetTileArea` 算出的 `W/H` 是浮点，`(W - w) // 2` 抛
-`Expected an Integer but got a Float`。用 `/ 2` + `Round()`。
-
-### 7.7 ByRef 调用点必须带 `&`
-
-`GetTileArea(m, gap, &X, &Y, &W, &H)`。漏 `&` 不报错，只是永远拿不到值。
-
-### 7.8 `Ahk2Exe` 不能当语法检查
-
-这台机器上它对任何脚本都报 `Failed to compile:`。用
-`AutoHotkey64.exe /validate /ErrorStdOut`（`docs/tools/validate.sh`）。
-
-### 7.9 系统自动重复 + `#MaxThreadsPerHotkey=1`
-
-AHK 热键按住会按系统重复率重复触发。用 `KeyWait(主键, "L")` 让线程挂住，
-重复触发被线程上限丢掉。副作用：该热键在松键前不响应第二次，这是想要的行为。
-
-### 7.10 用户现场比截图可信
-
-遇到过：我截图判断“线在”，用户坚持“没有”。事实是 Windows 截屏能拿到已绘制
-但未合成的表面，用户眼睛看不到。**以用户描述为准，用日志/坐标推理，不要用截图反驳。**
-
----
-
-## 8. 可用的工具与排障手段
-
-| 工具 | 用法 | 备注 |
-|---|---|---|
-| `docs/tools/validate.sh` | `bash docs/tools/validate.sh [file]` | 只解析不执行，`OK` = 通过 |
-| `docs/tools/run_testslots.sh` | 同上 | 抽顶层函数跑槽位/方向数学断言；**类方法抽不到**，可测逻辑尽量放顶层函数 |
-| `docs/tools/probe_pick.ahk` | 随机布局对比方向选取 | 改方向算法后跑 |
-| `docs/tools/check_borders.ps1` | 列出所有 `AHKWM_BORDER` 窗口 | 查边框泄漏 |
-| `docs/tools/ahk-error-watcher.ahk` | 轮询 AHK 报错弹窗 → 截图 → OCR → 记 `errors.log` → 关窗 | 配 `ocr.ps1`（PowerShell 5.1 + WinRT OCR） |
-| `docs/tools/sync_version.sh` | `--check` / `--set X.Y.Z` | 升版本时用，会同步文档与 CHANGELOG 断言 |
-| `docs/tools/release.sh` | 发布链 | 本机 Ahk2Exe 不可用，只能用到语法那一步 |
-
-### 日志
-
-- `[Logging] Level`：`DEBUG` / `INFO` / `WARN` / `ERROR`。默认 `INFO`。
-- 同样内容去重：同 `组件|消息` 每 50 次才写一行，行尾标 `(repeated Nx)`。
-- 512KB 轮转到 `.old`。
-- 现场排障让用户：`Alt+R` 重载 → 复现 → 把 `wm.log` 尾部贴回来。
-- 临时诊断日志（如 `Overview pages=...`）用完必须删掉，用户不喜欢日志噪音。
-
-### 环境限制
-
-- 本机一块屏 1600×900：`_AdjacentMonitor`、`MoveToMonitorDir`、多屏 Overview、
-  滚动屏 + 副屏组合**全部无法实测**。
-- 假 hwnd 过不了 `WinExist` / `_OrderIndex`；需要窗口身份的测试必须建真 `Gui` 再销毁。
-- `Ahk2Exe` 不可用；发布产物由用户自己在别处编译。
-- 混合 DPI 未测。
-
----
-
-## 9. 部署与回滚
-
-```bash
-# 1. 备份运行副本（必须）
-cp "C:/Users/Administrator/Desktop/zxw/StartUp/wm.ahk" \
-   "C:/Users/Administrator/Desktop/AI/AHK_WM/history/backups/wm.ahk.before-<tag>-$(date +%Y%m%d)"
-
-# 2. 校验
-bash docs/tools/validate.sh
-bash docs/tools/run_testslots.sh
-
-# 3. 部署（用户按 Alt+R 重载，或在托盘重载）
-cp wm.ahk "C:/Users/Administrator/Desktop/zxw/StartUp/wm.ahk"
-```
-
-回滚 = 把备份复制回去 + `Alt+R`。备份命名参考：
-`wm.ahk.before-targetgather-20261029`（运行副本）、`wm.ahk.repo-before-...`（仓库副本）。
-
-**不要**直接编辑运行副本，也不要在运行副本上做实验。
-
----
-
-## 10. 还没定的（详见 `03-待拍板.md`）
-
-| 编号 | 问题 | 推荐 |
-|---|---|---|
-| J1 | Overview 中成员变化，`_SlowCheck` 重进 `_OverviewEnter`，视口/分割线被重置 | 保留 `vx/vy` 与 `FocusHwnd`，只重算矩形和线 |
-| J2 | 光标在状态栏 / 自身 GUI 上 → `_GetTargetHwnd()` 返回 0，操作不执行 | 保持严格光标语义，不回退焦点 |
-| F3 | 外部接口第一批指令、旧 `BAR:` 是否删、`QUERY` 返回方式 | 用户定为“复杂，后面再谈” |
-| F1 | 术语表 `docs/GLOSSARY.md`（双语一文件） | 已定形式，最后写 |
-| G2 | 版本号 | 全部改完统一升 `2.15.0` |
-| S1 | 多屏水平滚动带 | 见第 11 节 |
-
-F4（不再向后兼容）已定：迁移函数保留源码 + 注释 “legacy, not executed”，
-不做 `migrate_config.py`；兼容说明写本地文档，**不上传 git**。
-
----
-
-## 11. S1 多屏滚动带 — 下一块硬骨头
-
-### 现状为什么做不到
-
-1. 页的坐标只基于 `ScrollMon` 一台屏；
-2. 页号是全局整数，上下两条带没法各自维护；
-3. 新窗口只路由到 `ScrollMon`；
-4. 跨屏是物理搬运，不是同一条带上的平移。
-
-### 目标模型（用户倾向并集口径）
-
-- 水平相邻的屏（垂直重叠足够 + 水平间隙足够小）取传递闭包 → 一条**带**；
-- 每条带：虚拟视口 = 水平并集 × 垂直交集；自己的页数组和页号；
-- 一页在整条带并集矩形上取槽位表，窗口可跨显示器边框；
-- 左右翻页 = 整条带平移；上下到边 → 跨带；
-- Overview：带内页横排，带与带上下排列。
-
-### 建议实施顺序
-
-1. 新增 `ScrollBands`（建议 `static ScrollBands := []`），每项：
-   `{mons: [..], x0, y0, w, h, pages: [], view: 1}`；先只支持“每个桌面一条带”，
-   单屏时结构与现在等价，保证不回退。
-2. 写 `_BuildBands(desktop)`：水平邻接判定 + 传递闭包 + 按 `x0` 排序；
-   垂直交集小于阈值（建议 `min(160, 0.3 × 较矮屏高)`）则不组带。
-3. 把 `ScrollMon` 换成“带”的抽象，但**保留 `ScrollMon` 作为单屏兼容别名**指向
-   `bands[0].mons[0]`，减少一次性改动面。
-4. 改这几处：`_ScrollLayout`、`_ScrollParkAnchor`（锚点要落在**所有带**之外）、
-   `_ScrollApplyAll`、`_ScrollSync`（新窗口按焦点窗口所在带路由）、
-   `_ScrollFlipPageFocus`、`_ScrollMovePage`、`_ScrollPageFocusTarget`。
-5. 快捷键语义：带内 `Alt+H/L` 用方向选择/翻页；`Ctrl+Alt+Shift+K/J` 跨带；
-   `Ctrl+Alt+Shift+H/L` 在带内是否保留物理搬运，取决于 H5 决策。
-6. Overview 的 `_OverviewLayoutMap` / `_OverviewPageRects` 要按带分组布局。
-7. 配置 H4：`ScrollableDesktops=1`（该桌面所有水平带滚动）/ `1:2`（只让 2 号屏所在带滚动）。
-
-### 风险点
-
-- 停靠锚点必须避开**所有**显示器（不只是滚动屏），否则窗口会在副屏露头；
-- 槽位跨边框时 `GetTileArea(monIdx, ...)` 要换成带矩形版本；
-- 页在带间迁移（窗口在带 A 被移到带 B）时 `ScrollOwner` / `ScrollPageOf` 要同步；
-- Overview 缩放下限 0.35 对超宽带（3840+）可能不够，需要复核；
-- 现有单屏测试基线（`run_testslots.sh`）必须保持绿。
-
-**建议单独分支 `feat/scroll-bands`。** 单屏行为不变是硬要求，因为用户日常就在用。
-
----
-
-## 12. 外部接口（F3）现状
-
-- `WM_COPYDATA (0x4A)` → `_WM_OnCopyData`（约 3319 行）。
-- `OSD:text[:duration][:fs=..,op=..,x=..,y=..,bg=..,tx=..]` → `OSD.ShowExternal`，
-  每次调用独立 GUI，不互相覆盖。
-- `BAR:slot:lo/hi:text[:opts]` 新格式；旧的 `BAR:slot:text` 仍能解析（待删）。
-- `BAR:` 写入 `[Bar]` 的 `external_N` 项，由状态栏部件读取；外部写入会被定期刷新覆盖，
-  需要理解这个刷新时序再改。
-- 计划中的 `BORDER:ADD/SET/DEL/CLEAR`、`MOVE`、`FOCUS` 等：外部边框必须单独存表，
-  不能进 WTM 的 `BorderMap`，否则孤儿清扫和 WTM 刷新会互相打架。
-
----
-
-## 13. 协作约定（用户明确要求）
-
-- **中文回复**，直接给结论，不要铺垫。
-- 复杂任务先给方案/计划，确认后再动代码。
-- **功能没定型、没验证前不要写文档**；用户会明确说“现在改文档”。
-- 注释：英文在前、较完整；中文极简。不要叙事性注释。
-- 版本号最后统一升；不要中途改。
-- 不自动 `git push`；用户说“提交”时才提交，提交信息 `<type>: <摘要>`。
-- 不提交 `*.exe`、`*.bak`、运行副本、`docs/tools/shots/`、`errors.log`。
-- 改任何东西前先备份，且备份放项目自己的 `history/backups`。
-- 用户会自己观察现象；他描述“没有就是没有”，不要用截图/推断反驳。
-- 兼容代码保留并注释 `legacy, not executed`；兼容说明文档只留本地，不进 git。
-
----
-
-## 14. 改完自检清单
-
-- [ ] `bash docs/tools/validate.sh` → `OK`
-- [ ] `bash docs/tools/run_testslots.sh` → `==== 全部通过 ====`
-- [ ] 临时诊断日志已删除
-- [ ] 新逻辑没有用 `WinExist("A")` 当目标（除桌面切换焦点记忆）
-- [ ] 移动窗口用 `_MoveNoResize` 或确认要改尺寸
-- [ ] 最小化窗口被跳过
-- [ ] 分层 GUI 首次 `Show` 在屏幕内
-- [ ] 备份存在，运行副本已更新
-- [ ] 中文文档只在用户要求时更新
-
-### 单屏可自测（回家前先过一遍）
-
-- `Alt+D` 平铺；`Alt+Q/W/F/T` 对光标下窗口生效（焦点在别处也要生效）
-- `Alt+O` Overview：分屏线随左右移动出现；`Alt+HJKL` 移到视口外会自动平移
-- `Alt+Shift+D` 进 WTM：焦点真实切到窗口，边框跟随
-- 滚动桌面：右翻几页 → 切到别的桌面 → 切回来，窗口仍在当前页内，尺寸未变
-- 最小化一个窗口 → 恢复 → 自动重新平铺
-- 普通热键按住不放 → 只触发一次
-
-### 必须回家多屏验证
-
-- `Ctrl+Alt+Shift+H/L/K/J` 把窗口发到相邻屏后源屏重排
-- 滚动屏 + 副屏：翻页时窗口不会在副屏露头
-- 滚动桌面切回时副屏窗口不被误归拢
-- 多屏 Overview 布局与分割线
-- `ScrollableDesktops=1:2` 指定屏生效、其它屏普通平铺
+## 8. 修改前自检
+
+- [ ] 备份存在（repo + 运行副本）
+- [ ] `validate.sh` / `run_testslots.sh` 通过
+- [ ] 最小化/隐藏窗口未参与 `WinMove` 或尺寸计算
+- [ ] 新边框按钮/帧已登记到 `Border_Hwnds` / 对应表，孤儿清扫保留
+- [ ] 外部接口异步不阻塞、匹配键跳过调用者自身窗口
+- [ ] 改桌面/卷轴/WTM 开关时同步了状态表与 Reload 持久化
+- [ ] 错误监控无新增记录，临时诊断日志已删
+- [ ] 中英文文档/示例同步（用户明确要求时；CHANGELOG 归入对应条目）

@@ -49,7 +49,7 @@ Persistent
 ; 1. Environment & Global Directives / 环境与全局指令
 ; ==============================================================================
 
-global WM_Version := "2.16.0"
+global WM_Version := "2.16.1"
 global FontName
 
 SetWorkingDir(A_ScriptDir)
@@ -4138,11 +4138,12 @@ _ExtExecuteWindow(hwnd, req) {
         if _ExtParsePos(req)
             _ExtPlaceWindow(hwnd, req)
         _ExtApplyProps(hwnd, kv)
+        tileMon := doTile ? _ExtResolveMonitor(kv, hwnd) : 0
         HideWin(hwnd)
         if (ExtBorderFrames.Has(hwnd))
             try ExtBorderFrames[hwnd].frame.Hide()
-        if doTile && !WTM.IsDesktopOn(target)
-            Ext_DeferredTile[target] := _ExtResolveMonitor(kv, hwnd)
+        if (doTile && !WTM.IsDesktopOn(target))
+            Ext_DeferredTile[target] := tileMon
     }
     WMLog("Ext window hwnd=" hwnd " -> desktop " target, "INFO", "Ext")
     return true

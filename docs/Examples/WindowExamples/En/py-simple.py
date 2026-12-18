@@ -14,6 +14,32 @@ Window Example (Python 1) — Basics: query desktop, open windows on current + n
     pos=x,y,w,h   fraction position (1=full, 1/2=half; 0.5 / 50% also work)
     timeout=ms    wait timeout for the window (default 3000)
 
+[Workflow]
+  1. find_wm_window() enumerates top-level windows and picks the hidden main
+     window with class=AutoHotkey whose title contains wm.ahk
+  2. query_desktop() sends "QUERY:DESKTOP:hwnd=0x..."; wm.ahk synchronously
+     returns that window's desktop 1-9 (0 if unknown)
+  3. Show window 1 and immediately send WINDOW:desktop=<current>,pid=<own pid>,
+     title=API-Py-Current,...,pos=1/4,1/4,1/2,1/2 (centered)
+  4. Show window 2 and send WINDOW:desktop=<current+1>,...,pos=1/2,0,1/2,1
+     (right half of the next desktop; hidden while that desktop is not current)
+  5. Keep both Tk windows alive in a loop; exit after all windows are closed
+  If wm.ahk is not running the script reports it and exits cleanly.
+
+[Return values]
+  WINDOW returns 1 = executed or queued; 0 = failed/bad syntax; -1 = wm.ahk not
+  found or send timed out.
+
+[Expected result]
+  API-Py-Current appears centered on the current desktop; switch to the next
+  desktop to find API-Py-Next on the right half.
+
+[Troubleshooting]
+  - Query returns 0: make sure wm.ahk is running and the terminal is foreground
+  - Title matching fails: Window titles must match exactly; you may also pass
+    hwnd= to select a handle directly
+  - Window not moved: keep the process PID stable (this script uses os.getpid)
+
 [Usage]
   Run in a terminal: python py-simple.py
   Switch to the next desktop to see window 2 on the right half; close all windows to exit.

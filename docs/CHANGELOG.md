@@ -1,6 +1,13 @@
 # Changelog
 
 
+### v2.16.1 (2026-12-18)
+
+- **External interface background tile fix** — `_ExtExecuteWindow` now resolves the monitor index before hiding/minimizing a window on a background desktop and stores it in `Ext_DeferredTile`, so minimized-window fake coordinates no longer tile onto the wrong monitor when switching there; used by tools like `ap` that query their desktop and deliver new windows there with tiling.
+- **Examples rewritten with fuller docs** — the bilingual AHK examples under `docs/Examples/WindowExamples/` now progress step by step (simple launches Notepad and sends one `WINDOW:` command; position / style / query add fractions, smart tiling, topmost/opacity/borders and `POS:` restyling), each with detailed embedded protocol notes, key tables, workflow, expected result and troubleshooting; Python example docs expanded similarly.
+- **README emoji removed** — both English and Chinese READMEs drop all emoji and update the table-of-contents anchors while keeping the existing Markdown structure and HTML indentation.
+- **AI handoff docs refreshed** — `docs/tools/AI-HANDOFF.md` rewritten as a version-agnostic developer guide (project structure, locating code by function/class, core data models and invariants, key techniques such as the unified border engine / WinEvents / external interface / WTM desktop state switching, modification and deploy workflow); `01-算法说明.md` rewritten for the current tiling, scroll-chain/card, Overview and border algorithms; the old `02-当前问题.md` / `03-待拍板.md` became `02-常见问题与排障.md` / `03-设计约定与扩展.md`; `AI-NOTES.md` and `tools/README.md` updated.
+
 ### v2.16.0 (2026-12-17)
 
 - **Unified border engine** — pin indicator, drag, WTM, all-window and external-interface borders now share one calculation: a border follows its owner directly above it in the same topmost/normal band and is clipped by the visible rectangles of every window above its owner. `PinBorder` no longer calls `WinSetAlwaysOnTop` on every frame, fixing flicker while interacting with a topmost window; overlapping topmost borders cut each other out instead of crossing (`BorderFrame` caches the clipped region and refreshes on foreground/reorder WinEvents).

@@ -1,12 +1,12 @@
 ﻿<div align="center">
 
-# 🔲 AHK WM <sub>v2.16.0</sub>
+# AHK WM <sub>v2.16.1</sub>
 
 <p>
   <img src="https://img.shields.io/badge/AutoHotkey-v2.0-cba6f7?style=flat-square" alt="AutoHotkey v2" />
   <img src="https://img.shields.io/badge/平台-Windows_7_~_11-b4befe?style=flat-square" alt="平台" />
   <img src="https://img.shields.io/badge/许可-MIT-f5c2e7?style=flat-square" alt="许可" />
-  <img src="https://img.shields.io/badge/版本-v2.16.0-cba6f7?style=flat-square" alt="版本" />
+  <img src="https://img.shields.io/badge/版本-v2.16.1-cba6f7?style=flat-square" alt="版本" />
 </p>
 
 <p>
@@ -28,33 +28,33 @@
 
 ---
 
-## 📑 目录
+## 目录
 
-- [✨ 功能概览](#-功能概览)
-- [📸 截图](#-截图)
-- [📦 安装](#-安装)
-- [🚀 快速上手](#-快速上手)
-- [🧰 详细功能](#-详细功能)
-- [🔌 外部接口](#-外部接口)
-- [⚙️ 配置](#️-配置)
-- [🛠️ 更新日志](CHANGELOG-zh.md)
-- [🔮 路线图](#-路线图)
-- [❓ 常见问题](#-常见问题)
-- [🤝 参与贡献](#-参与贡献)
-- [📄 许可](#-许可)
+- [功能概览](#功能概览)
+- [截图](#截图)
+- [安装](#安装)
+- [快速上手](#快速上手)
+- [详细功能](#详细功能)
+- [外部接口](#外部接口)
+- [配置](#配置)
+- [更新日志](CHANGELOG-zh.md)
+- [路线图](#路线图)
+- [常见问题](#常见问题)
+- [参与贡献](#参与贡献)
+- [许可](#许可)
 
 ---
 
-## ✨ 功能概览
+## 功能概览
 
 |  |  |  |
 |---|---|---|
-| 🖥️ **虚拟桌面** | 快捷键切换、移动、收集窗口 | 🧩 **智能平铺** |
-| 📊 **状态栏** | 渐变、圆角、多显示器 | 🎨 **20+ 主题** |
-| 🥧 **饼菜单** | 空格 + 右键 | ⌨️ **WTM 模式** |
-| ✋ **KDE 风格拖拽** | Alt + 任意位置拖拽移动/缩放 | 🔤 **WinSelect** |
-| 📋 **剪贴板历史** | 内置记录和查看 | 🔌 **外部接口** |
-| ⏱️ **工作计时** | 可配置的进度条 | 📐 **吸附** |
+| **虚拟桌面** | 快捷键切换、移动、收集窗口 | **智能平铺** |
+| **状态栏** | 渐变、圆角、多显示器 | **20+ 主题** |
+| **饼菜单** | 空格 + 右键 | **WTM 模式** |
+| **KDE 风格拖拽** | Alt + 任意位置拖拽移动/缩放 | **WinSelect** |
+| **剪贴板历史** | 内置记录和查看 | **外部接口** |
+| **工作计时** | 可配置的进度条 | **吸附** |
 
 > 两年日常使用打磨，尽可能减少干扰。
 
@@ -64,7 +64,7 @@
 
 ---
 
-## 📸 截图
+## 截图
 
 | 预览 | 说明 |
 |---------|-------------|
@@ -85,7 +85,7 @@
   <img src="images/divider-zh.svg" alt="分隔线" width="85%">
 </p>
 
-## 📦 安装
+## 安装
 
 1. 安装 **AutoHotkey v2** → https://www.autohotkey.com/
 2. 下载 `wm.ahk`：[最新版本](https://github.com/EngineeringMechanicsB/AHK_WM/releases/latest)
@@ -97,37 +97,37 @@
   </a>
 </p>
 
-> ⚠️ 饼菜单运行以及外部脚本调用等高级功能需要 AHK v2。推荐安装AHK后直接运行 `.ahk` 脚本。
+> 饼菜单运行以及外部脚本调用等高级功能需要 AHK v2。推荐安装AHK后直接运行 `.ahk` 脚本。
 
 ---
 
-## 🚀 快速上手
+## 快速上手
 
 | 操作 | 快捷键 |
 |--------|--------|
-| 📖 帮助 | `Alt + /` |
-| 🧩 平铺当前显示器 | `Alt + D` |
-| ✋ 拖拽移动窗口 | `Alt + 鼠标左键` |
-| 📐 拖拽缩放窗口 | `Alt + 鼠标右键` |
-| 🔄 切换桌面 1~9 | `Alt + 1 ~ 9` |
-| 📦 移动窗口到桌面 | `Alt + Shift + 1 ~ 9` |
-| 🚀 移动并跟随 | `Ctrl + Alt + 1 ~ 9` |
-| 📊 开关状态栏 | `Ctrl + Alt + B` |
-| ⌨️ WTM 模式（开关） | `Alt + Shift + D` |
-| ⌨️ WTM 移动焦点 | `Alt + H / J / K / L` |
-| ⌨️ WTM 交换窗口 | `Alt + Shift + H / J / K / L` |
-| ⌨️ WTM 缩放窗口 | `Ctrl + Shift + H / J / K / L` |
-| ⌨️ WTM 窗口发到相邻屏 | `Ctrl + Alt + Shift + H / L / K / J` |
-| ⌨️ WTM 聚焦相邻屏 | `Ctrl + Alt + H / L / K / J` |
-| ⌨️ WTM 单人全屏（保留状态栏） | `Alt + F` |
-| ⌨️ WTM 真最大化（忽略状态栏） | `Alt + Shift + F` |
-| 🗺️ WTM Overview 缩略图 | `Alt + O` |
-| 💾 保存布局 | `Alt + Shift + S` |
-| 🧲 收集所有窗口 | `Alt + Shift + G` |
-| 📌 窗口置顶 | `Alt + T` |
-| 🔃 重载脚本 | `Alt + R` |
-| 🥧 饼菜单 | `空格 + 鼠标右键`拖拽 |
-| ⚡ 电源菜单 | `Alt + X` |
+| 帮助 | `Alt + /` |
+| 平铺当前显示器 | `Alt + D` |
+| 拖拽移动窗口 | `Alt + 鼠标左键` |
+| 拖拽缩放窗口 | `Alt + 鼠标右键` |
+| 切换桌面 1~9 | `Alt + 1 ~ 9` |
+| 移动窗口到桌面 | `Alt + Shift + 1 ~ 9` |
+| 移动并跟随 | `Ctrl + Alt + 1 ~ 9` |
+| 开关状态栏 | `Ctrl + Alt + B` |
+| WTM 模式（开关） | `Alt + Shift + D` |
+| WTM 移动焦点 | `Alt + H / J / K / L` |
+| WTM 交换窗口 | `Alt + Shift + H / J / K / L` |
+| WTM 缩放窗口 | `Ctrl + Shift + H / J / K / L` |
+| WTM 窗口发到相邻屏 | `Ctrl + Alt + Shift + H / L / K / J` |
+| WTM 聚焦相邻屏 | `Ctrl + Alt + H / L / K / J` |
+| WTM 单人全屏（保留状态栏） | `Alt + F` |
+| WTM 真最大化（忽略状态栏） | `Alt + Shift + F` |
+| WTM Overview 缩略图 | `Alt + O` |
+| 保存布局 | `Alt + Shift + S` |
+| 收集所有窗口 | `Alt + Shift + G` |
+| 窗口置顶 | `Alt + T` |
+| 重载脚本 | `Alt + R` |
+| 饼菜单 | `空格 + 鼠标右键`拖拽 |
+| 电源菜单 | `Alt + X` |
 
 <p align="center">
   <img src="images/sep-drag.svg" alt="" width="85%">
@@ -135,27 +135,27 @@
 
 ---
 
-## 🧰 详细功能
+## 详细功能
 
 | 功能 | 说明 |
 |---------|-------------|
-| 🖥️ **虚拟桌面** | 多个独立桌面，可通过自定义快捷键切换（`Alt+N`）、移动窗口（`Alt+Shift+N`）或带窗口切换（`Ctrl+Alt+N`）。非当前桌面窗口可最小化或隐藏。 |
-| 🧩 **智能平铺** | 一键铺满当前显示器。支持按显示器自定义布局规则和间距。 |
-| ✋ **KDE 风格拖拽** | 按住 `Alt` 在窗口任意位置拖拽即可移动。`Alt + 右键` 拖拽缩放。 |
-| 🥧 **饼菜单** | 按住 `空格`，点右键出现径向菜单，朝不同方向移动鼠标释放后触发对应操作。 |
-| 📊 **状态栏** | 多显示器状态栏，支持渐变色、圆角、每个元素独立对齐。显示桌面标签、时间、日期、进度条、系统状态等自定义部件，甚至支持外部脚本调用。 |
-| 🖼️ **窗口边框** | 完全可自定义彩色窗口边框，支持渐变。置顶/拖拽/WTM/全窗口/外部接口边框共用一套边框引擎：紧跟所属窗口 z-order，并被上方窗口矩形裁剪，不闪烁、不叠合。 |
-| ⌨️ **WTM 模式** | 进入即按规则铺满每块屏；`Alt + H/J/K/L` 移动焦点，`Alt + Shift + H/J/K/L` 移动窗口，`Ctrl + Shift + H/J/K/L` 缩放窗口，`Ctrl + Alt + Shift + H/L/K/J` 把窗口发到相邻屏，`Ctrl + Alt + H/L/K/J` 聚焦相邻屏。全屏/最大化窗口暂停该屏平铺；`[Tiling] AnimationDuration` 与 `AnimationFrameMs` 控制移动动画。没有配置项指定哪些桌面滚动，而是运行时用每桌面热键开关（`ScrollToggle`；卷轴优先于普通 WTM，`WTMToggleCurrent` 可只切换当前桌面的 WTM，二者均默认未绑定、在 `[Hotkeys]` 中自定义）；`ScrollMonitors=1,2` 指定全局链顺序，`ScrollAxis=vertical` 用于竖排屏幕。每张卡片按它当前所在显示器的规则重新平铺。`Alt+O` 打开 Overview（全部卡片；`Enter`/`Space` 确认）。 |
-| 📐 **窗口吸附** | 拖拽窗口到屏幕边缘或其他窗口时自动吸附，可配置吸附距离和脱离距离。 |
-| 🖱️ **光标下窗口操作** | 非 WTM 状态下，关闭、最小化、最大化、置顶、透明度、吸附、固定、移桌面、排除、诊断、终端/编辑器全部作用于**鼠标下**的窗口，与焦点窗口无关；WTM 状态下这些操作全部改为作用于**焦点窗口**。关闭热键的目标可用 `[General] CloseWindowTarget=auto\|cursor\|focused` 配置；在 WTM/卷轴中光标落在置顶/排除/未受管窗口上时始终关闭它自己；光标不在任何窗口上则不关闭。 |
-| 🎨 **主题** | 20+ 内置主题，一键导出当前主题为自定义配色。 |
-| ⏱️ **工作计时** | 可配置的工作时段，状态栏显示进度条。 |
-| 📋 **剪贴板历史** | 自动记录所有复制文本到文件，带时间戳。 |
-| ⚡ **电源菜单** | 关机 / 休眠 / 重启菜单，渐变按钮。 |
+| **虚拟桌面** | 多个独立桌面，可通过自定义快捷键切换（`Alt+N`）、移动窗口（`Alt+Shift+N`）或带窗口切换（`Ctrl+Alt+N`）。非当前桌面窗口可最小化或隐藏。 |
+| **智能平铺** | 一键铺满当前显示器。支持按显示器自定义布局规则和间距。 |
+| **KDE 风格拖拽** | 按住 `Alt` 在窗口任意位置拖拽即可移动。`Alt + 右键` 拖拽缩放。 |
+| **饼菜单** | 按住 `空格`，点右键出现径向菜单，朝不同方向移动鼠标释放后触发对应操作。 |
+| **状态栏** | 多显示器状态栏，支持渐变色、圆角、每个元素独立对齐。显示桌面标签、时间、日期、进度条、系统状态等自定义部件，甚至支持外部脚本调用。 |
+| **窗口边框** | 完全可自定义彩色窗口边框，支持渐变。置顶/拖拽/WTM/全窗口/外部接口边框共用一套边框引擎：紧跟所属窗口 z-order，并被上方窗口矩形裁剪，不闪烁、不叠合。 |
+| **WTM 模式** | 进入即按规则铺满每块屏；`Alt + H/J/K/L` 移动焦点，`Alt + Shift + H/J/K/L` 移动窗口，`Ctrl + Shift + H/J/K/L` 缩放窗口，`Ctrl + Alt + Shift + H/L/K/J` 把窗口发到相邻屏，`Ctrl + Alt + H/L/K/J` 聚焦相邻屏。全屏/最大化窗口暂停该屏平铺；`[Tiling] AnimationDuration` 与 `AnimationFrameMs` 控制移动动画。没有配置项指定哪些桌面滚动，而是运行时用每桌面热键开关（`ScrollToggle`；卷轴优先于普通 WTM，`WTMToggleCurrent` 可只切换当前桌面的 WTM，二者均默认未绑定、在 `[Hotkeys]` 中自定义）；`ScrollMonitors=1,2` 指定全局链顺序，`ScrollAxis=vertical` 用于竖排屏幕。每张卡片按它当前所在显示器的规则重新平铺。`Alt+O` 打开 Overview（全部卡片；`Enter`/`Space` 确认）。 |
+| **窗口吸附** | 拖拽窗口到屏幕边缘或其他窗口时自动吸附，可配置吸附距离和脱离距离。 |
+| **光标下窗口操作** | 非 WTM 状态下，关闭、最小化、最大化、置顶、透明度、吸附、固定、移桌面、排除、诊断、终端/编辑器全部作用于**鼠标下**的窗口，与焦点窗口无关；WTM 状态下这些操作全部改为作用于**焦点窗口**。关闭热键的目标可用 `[General] CloseWindowTarget=auto\|cursor\|focused` 配置；在 WTM/卷轴中光标落在置顶/排除/未受管窗口上时始终关闭它自己；光标不在任何窗口上则不关闭。 |
+| **主题** | 20+ 内置主题，一键导出当前主题为自定义配色。 |
+| **工作计时** | 可配置的工作时段，状态栏显示进度条。 |
+| **剪贴板历史** | 自动记录所有复制文本到文件，带时间戳。 |
+| **电源菜单** | 关机 / 休眠 / 重启菜单，渐变按钮。 |
 
 ---
 
-## 🔌 外部接口
+## 外部接口
 
 AHK_WM 监听 `WM_COPYDATA` 消息，外部脚本可以向**状态栏**推送文本或在**屏幕**弹出通知——并支持完整的视觉自定义。
 
@@ -237,7 +237,7 @@ d := AHK_WM_QueryDesktop(myHwnd)
 
 通过简单的配置，即可让Claude Code每次运行完成后弹出运行完成的提示，同样的思路可以拓展很多用法——任务计划、CI 流水线、番茄钟都行。
 
-📂 `docs/Examples/OSDExamples/`、`docs/Examples/BarExamples/` 和 `docs/Examples/WindowExamples/` — 多个开箱即用的示例脚本，可以参考学习。
+ `docs/Examples/OSDExamples/`、`docs/Examples/BarExamples/` 和 `docs/Examples/WindowExamples/` — 多个开箱即用的示例脚本，可以参考学习。
 
 <p align="center">
   <img src="images/sep-config.svg" alt="" width="85%">
@@ -245,7 +245,7 @@ d := AHK_WM_QueryDesktop(myHwnd)
 
 ---
 
-## ⚙️ 配置
+## 配置
 
 <p align="center">
   <a href="config-reference-zh.md">
@@ -257,7 +257,7 @@ d := AHK_WM_QueryDesktop(myHwnd)
 
 ---
 
-## 🔮 路线图
+## 路线图
 
 - **多显示器独立桌面** — 每显示器独立切换桌面
 - **滚动链稳定身份** — 卡片按显示器硬件身份记忆，而不是 Windows 显示器编号，避免插拔后链条错位
@@ -272,7 +272,7 @@ d := AHK_WM_QueryDesktop(myHwnd)
 
 ---
 
-## ❓ 常见问题
+## 常见问题
 
 | 现象 | 解决 |
 |------|------|
@@ -282,11 +282,11 @@ d := AHK_WM_QueryDesktop(myHwnd)
 
 ---
 
-## 🤝 参与贡献
+## 参与贡献
 
-- 🐛 **Bug 报告** — 提交 Issue，附重现步骤和 Windows 版本
-- 💡 **功能建议** — 提交带 `enhancement` 标签的 Issue
-- 🔧 **Pull Request** — 欢迎。大改动请先开 Issue 讨论。
+- **Bug 报告** — 提交 Issue，附重现步骤和 Windows 版本
+- **功能建议** — 提交带 `enhancement` 标签的 Issue
+- **Pull Request** — 欢迎。大改动请先开 Issue 讨论。
 
 ### 开发工具
 
@@ -312,6 +312,6 @@ Ahk2Exe 会弹「无法识别的参数」。
   <img src="images/thanks-zh.svg" alt="致谢" width="75%">
 </p>
 
-## 📄 许可
+## 许可
 
 [MIT](LICENSE) © 2024-2026 EngineeringMechanicsB

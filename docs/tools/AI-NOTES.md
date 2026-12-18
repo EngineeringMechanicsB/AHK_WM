@@ -1,12 +1,12 @@
 # AI Notes — Working on AHK_WM Without Breaking the User's Session
 
 Audience: an AI agent (or a human) editing `wm.ahk` on the user's live machine.
-Every item below was hit for real while building v2.13.0. Read this before touching the script.
+Every item below is a long-lived environment / AHK v2 pitfall; read this before touching the script.
 
 ## 1. Where things actually run
 
-> Current state, code map and the newest pitfalls live in `AI-HANDOFF.md`.
-> This file keeps the older, still-valid environment notes.
+> Project overview, architecture, modification guide and key techniques live in `AI-HANDOFF.md`.
+> Algorithm details: `01-算法说明.md`; troubleshooting: `02-常见问题与排障.md`; design rules: `03-设计约定与扩展.md`.
 
 | Role | Path |
 |---|---|
@@ -165,7 +165,7 @@ break navigation.
 
 - This machine reports **one** display (`1600x900`). Cross-monitor code paths cannot be exercised
   locally; cover them with unit-style tests on the page model and reason carefully about
-  `_AdjacentMonitor` / `_ScrollExtremeWindow`.
+  `_AdjacentMonitor` / `_ScrollFocusAcross` / `_ScrollMovePage`.
 - Fake hwnds do not survive `WinExist` / `_OrderIndex`, so tests that need window identity must
   create real `Gui` windows and destroy them afterwards.
 - The pure-function harness is `bash docs/tools/run_testslots.sh`; it extracts top-level functions
