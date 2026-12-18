@@ -1,4 +1,4 @@
-﻿# AHK_WM 配置参考（v2.16.1）
+﻿# AHK_WM 配置参考（v2.16.2）
 
 配置文件位置：`%USERPROFILE%\.config\AHK_WM\wm_config.ini`（UTF-16 LE 编码）。
 首次运行时自动生成默认配置。修改后重载脚本生效（默认热键 `Alt+R`，或托盘菜单 → *Reload Script*）。
@@ -410,6 +410,10 @@ OSD:文本[:持续时间毫秒][:fs=24,op=90,x=50%,y=30%,bg=FF4444,tx=FFFFFF]
 
 `WINDOW:` 为异步接口：返回 `1` 表示已执行或已进入等待捕获队列（不阻塞等待窗口）；
 `POS:` 立即生效；`QUERY:DESKTOP` 通过 `SendMessage` 返回值直接返回桌面号。
+
+窗口可以以隐藏 / 最小化方式创建后再用 `hwnd=` 投递（避免先在当前桌面闪一下）：
+目标桌面是当前桌面时接口会自动显示并恢复该窗口再定位/平铺；目标桌面是后台桌面时保持隐藏/最小化，
+切到该桌面时显示。
 
 随附示例脚本位于 `docs/Examples/OSDExamples/`、`docs/Examples/BarExamples/` 和
 `docs/Examples/WindowExamples/`（窗口投递、定位、外观、查询，含 AutoHotkey 与 Python 版本），

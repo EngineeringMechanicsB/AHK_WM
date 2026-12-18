@@ -1,6 +1,10 @@
 # Changelog
 
 
+### v2.16.2 (2026-12-18)
+
+- **Flash-free delivery for hidden/minimized launched windows** — callers may start a window hidden (`SW_HIDE`) or minimized and deliver it with `WINDOW:hwnd=0x...`; when the target desktop is current the interface calls `WinShow`/`WinRestore` before placing/tiling, and for a background desktop keeps it hidden/minimized until you switch there. `ap` ping child windows now start hidden and report their own hwnd from the worker, removing the visible flash on the current desktop; if `wm.ahk` is unavailable the worker restores the console window normally.
+
 ### v2.16.1 (2026-12-18)
 
 - **External interface background tile fix** — `_ExtExecuteWindow` now resolves the monitor index before hiding/minimizing a window on a background desktop and stores it in `Ext_DeferredTile`, so minimized-window fake coordinates no longer tile onto the wrong monitor when switching there; used by tools like `ap` that query their desktop and deliver new windows there with tiling.

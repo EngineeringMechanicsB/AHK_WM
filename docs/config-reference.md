@@ -1,4 +1,4 @@
-﻿# AHK_WM Configuration Reference (v2.16.1)
+﻿# AHK_WM Configuration Reference (v2.16.2)
 
 Config file location: `%USERPROFILE%\.config\AHK_WM\wm_config.ini` (UTF-16 LE).
 The file is created with defaults on first run. After editing, reload the script
@@ -427,6 +427,11 @@ AlwaysVisible / PinBorder, and does not touch the `Alt+T` state.
 `WINDOW:` is asynchronous: it returns `1` when executed or queued (it never blocks
 waiting for the window). `POS:` applies immediately. `QUERY:DESKTOP` returns the
 desktop number directly through the `SendMessage` LRESULT.
+
+A window may be created hidden or minimized and then delivered by `hwnd=` (avoids a
+visible flash on the current desktop): when the target desktop is current, the interface
+restores/shows it before placing or tiling; for a background desktop it stays hidden /
+minimized and appears when you switch there.
 
 Bundled example scripts live in `docs/Examples/OSDExamples/`, `docs/Examples/BarExamples/`
 and `docs/Examples/WindowExamples/` (window delivery, positioning, appearance, queries —

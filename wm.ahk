@@ -49,7 +49,7 @@ Persistent
 ; 1. Environment & Global Directives / 环境与全局指令
 ; ==============================================================================
 
-global WM_Version := "2.16.1"
+global WM_Version := "2.16.2"
 global FontName
 
 SetWorkingDir(A_ScriptDir)
@@ -4122,6 +4122,14 @@ _ExtExecuteWindow(hwnd, req) {
     ExtAssigned[hwnd] := true
     doTile := kv.Has("tile") && kv["tile"] != "" && kv["tile"] != "0"
     if (target = CurrentDesktop) {
+        ; A caller may create the window hidden/minimized to avoid a flash on the
+        ; current desktop; the current-desktop target always shows it.
+        try {
+            if !DllCall("User32\IsWindowVisible", "Ptr", hwnd)
+                WinShow(hwnd)
+            if (WinGetMinMax(hwnd) = -1)
+                WinRestore(hwnd)
+        }
         if WTM.Active {
             _ExtApplyProps(hwnd, kv)
             WTM.OnWindowChanged()

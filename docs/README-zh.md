@@ -1,12 +1,12 @@
 ﻿<div align="center">
 
-# AHK WM <sub>v2.16.1</sub>
+# AHK WM <sub>v2.16.2</sub>
 
 <p>
   <img src="https://img.shields.io/badge/AutoHotkey-v2.0-cba6f7?style=flat-square" alt="AutoHotkey v2" />
   <img src="https://img.shields.io/badge/平台-Windows_7_~_11-b4befe?style=flat-square" alt="平台" />
   <img src="https://img.shields.io/badge/许可-MIT-f5c2e7?style=flat-square" alt="许可" />
-  <img src="https://img.shields.io/badge/版本-v2.16.1-cba6f7?style=flat-square" alt="版本" />
+  <img src="https://img.shields.io/badge/版本-v2.16.2-cba6f7?style=flat-square" alt="版本" />
 </p>
 
 <p>
@@ -211,7 +211,7 @@ AHK_WM_Send("POS:hwnd=0x123456,bcolor=00FF88+0099FF,bradius=24,top=off")
 d := AHK_WM_QueryDesktop(myHwnd)
 ```
 
-- `WINDOW:` 异步等待新窗口出现（pid / exe / class / title / hwnd 匹配），不阻塞调用方。
+- `WINDOW:` 异步等待新窗口出现（pid / exe / class / title / hwnd 匹配），不阻塞调用方；窗口可以隐藏/最小化创建后再用 `hwnd=` 投递，避免在用户当前桌面闪一下。
 - `pos=x,y,w,h` 与配置 `Rules` 的分数写法一致（`1`=满，`1/2`=一半，也支持 `0.5`/`50%`），相对显示器工作区。
 - `tile=on` 对目标显示器智能平铺；目标桌面同开 WTM/卷轴时由 WTM 自动布局接管。
 - 边框参数与 `[Border]`/`[Theme]` 对齐：`bcolor`、`bmode`、`bthick`、`boffset`、`boffsettop`、`bopacity`、`brounded`、`bradius`（短别名 `bc/bm/bt/bo/bot/bop/br/brad`）；渐变用 `+` 连接颜色。

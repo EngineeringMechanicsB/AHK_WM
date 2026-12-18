@@ -1,12 +1,12 @@
 ﻿<div align="center">
 
-# AHK WM <sub>v2.16.1</sub>
+# AHK WM <sub>v2.16.2</sub>
 
 <p>
   <img src="https://img.shields.io/badge/AutoHotkey-v2.0-cba6f7?style=flat-square" alt="AutoHotkey v2" />
   <img src="https://img.shields.io/badge/platform-Windows_7_~_11-b4befe?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/license-MIT-f5c2e7?style=flat-square" alt="License" />
-  <img src="https://img.shields.io/badge/version-v2.16.1-cba6f7?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/version-v2.16.2-cba6f7?style=flat-square" alt="Version" />
 </p>
 
 <p>
@@ -213,7 +213,7 @@ AHK_WM_Send("POS:hwnd=0x123456,bcolor=00FF88+0099FF,bradius=24,top=off")
 d := AHK_WM_QueryDesktop(myHwnd)
 ```
 
-- `WINDOW:` waits asynchronously for the new window (pid / exe / class / title / hwnd) and never blocks the caller.
+- `WINDOW:` waits asynchronously for the new window (pid / exe / class / title / hwnd) and never blocks the caller; a window can be created hidden/minimized and delivered with `hwnd=` to avoid a visible flash on the current desktop.
 - `pos=x,y,w,h` uses the same fractions as config `Rules` (`1` = full, `1/2` = half, `0.5` / `50%` also work), relative to the monitor work area.
 - `tile=on` smart-tiles the target monitor; if that desktop is in WTM / scroll mode, WTM layout takes over.
 - Border keys mirror `[Border]` / `[Theme]`: `bcolor`, `bmode`, `bthick`, `boffset`, `boffsettop`, `bopacity`, `brounded`, `bradius` (short aliases `bc/bm/bt/bo/bot/bop/br/brad`); join gradient colors with `+`.

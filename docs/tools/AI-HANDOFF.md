@@ -135,6 +135,8 @@ ExtPending（等待捕获的窗口请求）, ExtAssigned, Ext_DeferredTile
 - 外观参数由 `_ExtApplyProps` 处理：`top`、`wop`、`border`、`bcolor`、`bmode`、
   `bthick`、`boffset`、`boffsettop`、`bopacity`、`brounded`、`bradius`（及短别名）；
   0–100 刻度值用 `Pct2Border` / `Pct2Alpha` 换算成 px / alpha。
+- 调用方可用 `STARTUPINFO/SW_HIDE` 或最小化方式创建窗口再用 `hwnd=` 投递（无闪烁）；
+  目标桌面为当前桌面时 `_ExtExecuteWindow` 先 `WinShow`/`WinRestore` 再定位/平铺，后台桌面保持隐藏/最小化。
 - 后台桌面 `tile=on` 在隐藏窗口前解析显示器编号并存入 `Ext_DeferredTile`，
   `SwitchDesktop` 切到该桌面且不在 WTM 时执行 `_ExtTileMonitor`。
 - 外部边框在 `_ExtBorderTick` 中刷新，走统一边框引擎；窗口最小化/不可见时隐藏边框。
