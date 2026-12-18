@@ -192,7 +192,7 @@ ExtPending（等待捕获的窗口请求）, ExtAssigned, Ext_DeferredTile
 ## 6. 测试环境与限制
 
 - 本机常见只有一块屏（1600×900）：跨屏、混合 DPI、多屏卷轴链需在用户多屏环境验证。
-- `Ahk2Exe` 在本机不可用（总是 `Failed to compile:`），发布由用户在别处编译。
+- 发布 exe 编译可用 `bash docs/tools/release.sh <版本>`（或直接用 `Ahk2Exe.exe /in wm.ahk /out dist/wm64.exe /base "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe"`，32/64 位分别编译；产物在 `dist/`，已被 gitignore）。语法检查仍优先用 `validate.sh`，编译成功只作为发布验证。
 - 无 `#Warn` 下 AHK v2 未赋值变量可能只在运行时暴露；写完用最小脚本+错误监控验证。
 
 ---

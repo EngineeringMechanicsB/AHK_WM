@@ -69,8 +69,9 @@ Caveats:
 - The fallback intentionally triggers `#Warn` "line will never execute". The warning is harmless,
   but it pops a dialog and will be captured by `ahk-error-watcher.ahk`. Delete the temp file
   afterwards and do not leave it anywhere the user watches.
-- `Ahk2Exe.exe` on this machine fails with `Failed to compile:` even for a one-line script. Do not
-  rely on it as a syntax checker.
+- `Ahk2Exe.exe` works for release builds when `/base` points to the AutoHotkey v2 `AutoHotkey64.exe` /
+  `AutoHotkey32.exe` (see `release.sh` / `AI-HANDOFF.md`); still use `AutoHotkey64.exe /validate` for
+  fast syntax checks.
 - A better harness for behaviour tests is a small file that calls the class methods and ends with
   `ExitApp`, followed by the **entire** `wm.ahk` source. The source parses, but its startup section
   never executes. Initialize the globals you need (`WTM_Gap`, `TileSink`, `SlotTableCache`,
