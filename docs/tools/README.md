@@ -35,5 +35,5 @@
 bash docs/tools/validate.sh
 bash docs/tools/run_testslots.sh
 bash docs/tools/sync_version.sh --check
-bash docs/tools/release.sh 2.16.0 --commit --publish
+bash docs/tools/release.sh 2.16.2 --commit --publish
 ```

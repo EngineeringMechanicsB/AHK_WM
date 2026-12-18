@@ -56,10 +56,11 @@ rules_for() {
                 's|(badge/版本-)v[0-9][0-9.]*|${1}v'"$V"'|'
             ;;
         docs/config-reference.md)
-            printf '%s' 's|^(# AHK_WM Configuration Reference \()v[0-9][0-9.]*(\))|${1}v'"$V"'${2}|'
+            # 不锚定行首：两个配置参考文件开头带 UTF-8 BOM，perl 的 ^ 在字节模式下匹配不到 BOM 后的 #
+            printf '%s' 's|(# AHK_WM Configuration Reference \()v[0-9][0-9.]*(\))|${1}v'"$V"'${2}|'
             ;;
         docs/config-reference-zh.md)
-            printf '%s' 's|^(# AHK_WM 配置参考（v)[0-9][0-9.]*|${1}'"$V"'|'
+            printf '%s' 's|(# AHK_WM 配置参考（v)[0-9][0-9.]*|${1}'"$V"'|'
             ;;
         *)
             echo "sync_version: 没有为 $1 定义规则" >&2
