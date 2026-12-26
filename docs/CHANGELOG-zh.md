@@ -1,6 +1,10 @@
 # 更新日志
 
 
+### v2.16.3 (2026-12-26)
+
+- **修复脚本无法退出** — `WTM._StopMode` 的参数名 `showOSD` 与全局函数 `ShowOSD()` 大小写不敏感重名，函数体内 `ShowOSD("WTM Mode: OFF")` 解析成布尔参数并抛出 `This value of type "Integer" has no method named "Call"`；`OnError` 吞掉异常并中止当前线程，`RestoreAndExit` 走不到 `ExitApp`，导致托盘「Restore & Exit」与 `Alt+F12` 退出热键都无反应。参数改名为 `showTip`。
+
 ### v2.16.2 (2026-12-18)
 
 - **支持隐藏/最小化创建窗口再无闪烁投递** — 调用方可以先以 `SW_HIDE` 或最小化方式启动窗口，再通过 `WINDOW:hwnd=0x...` 投递到目标桌面；目标桌面为当前桌面时接口自动 `WinShow`/`WinRestore` 后再定位和平铺，目标桌面为后台时保持隐藏/最小化，切换过去时显示。`ap` 的 ping 子窗口改用隐藏创建 + worker 自报 hwnd，消除在用户当前桌面闪一下的问题；`wm.ahk` 不可用时 worker 自动恢复显示控制台。

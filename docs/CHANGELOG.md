@@ -1,6 +1,10 @@
 # Changelog
 
 
+### v2.16.3 (2026-12-26)
+
+- **Fix script unable to exit** — `WTM._StopMode` had a parameter named `showOSD`, which case-insensitively shadowed the global `ShowOSD()` function, so its `ShowOSD("WTM Mode: OFF")` call resolved to the boolean parameter and threw `This value of type "Integer" has no method named "Call"`. The `OnError` handler swallowed the exception and aborted the thread, so `RestoreAndExit` never reached `ExitApp` — both the tray "Restore & Exit" entry and the `Alt+F12` exit hotkey did nothing. The parameter is renamed to `showTip`.
+
 ### v2.16.2 (2026-12-18)
 
 - **Flash-free delivery for hidden/minimized launched windows** — callers may start a window hidden (`SW_HIDE`) or minimized and deliver it with `WINDOW:hwnd=0x...`; when the target desktop is current the interface calls `WinShow`/`WinRestore` before placing/tiling, and for a background desktop keeps it hidden/minimized until you switch there. `ap` ping child windows now start hidden and report their own hwnd from the worker, removing the visible flash on the current desktop; if `wm.ahk` is unavailable the worker restores the console window normally.

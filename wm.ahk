@@ -49,7 +49,7 @@ Persistent
 ; 1. Environment & Global Directives / 环境与全局指令
 ; ==============================================================================
 
-global WM_Version := "2.16.2"
+global WM_Version := "2.16.3"
 global FontName
 
 SetWorkingDir(A_ScriptDir)
