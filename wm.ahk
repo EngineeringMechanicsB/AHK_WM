@@ -8112,10 +8112,10 @@ class WTM {
     }
 
     ; keepState=true: keep saved per-desktop order/scroll for switching back
-    static _StopMode(keepState := false, showOSD := true, rebuildAll := true) {
+    static _StopMode(keepState := false, showTip := true, rebuildAll := true) {
         global WTM_ResizeRules, WTM_LayoutOverride, CurrentDesktop
         if !this.Active {
-            if showOSD
+            if showTip
                 ShowOSD("WTM Mode: OFF")
             return
         }
@@ -8163,7 +8163,7 @@ class WTM {
             InvalidateSlotTables()
             if rebuildAll && AllBorders.Active
                 AllBorders.Rebuild()
-            if showOSD
+            if showTip
                 ShowOSD("WTM Mode: OFF")
         }
     }
